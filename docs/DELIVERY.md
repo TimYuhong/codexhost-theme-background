@@ -61,9 +61,9 @@ Desktop 在独立 OS 测试账户或 VM 中启动。Web 使用新 Chrome 用户�
 | P2-3 & UI B / M02、M13 | 列表装饰渐变、徽标外环、未激活图标中性态、AppFrame 接缝、原生 option 实色、拖选水獭穿透；管理页默认 `profiles` 横向顶栏、8 宿主令牌、零缩略图 blur、全宽空态与渐进披露。已通过无头 Chrome 隔离页核验暗/亮/430px Shadow DOM/3 步弹窗/4 套壁纸侧栏实图（0 报错、0 横向溢出）。 |
 | 性能与挂件 / M05、M13 | 零模糊静态预设 0 渲染画布、动态壁纸保留 `2048px` 上限且时间步长 60fps、内置 `blurs.settings === 0`、图层与水獭 `translateZ(0)` 去滤镜；水獭执行态冒泡计时横幅采用 `LatticeLoader` + `ThoughtLine` 原生移植，单测覆盖 3×3 轨道/对勾点阵、十分之一秒与低动效 1s 步进、单调递增计时、跨锚点/隐藏窗口暂停恢复、完成庆祝与切换会话清理，已通过无头 Chrome 暗/亮执行态、亮色完成态与 390px 窄卡四场景验图；浅色壁纸实色深墨字修正已补单测并通过无头 Chrome 实图复核（零光晕、零描边）。原生实测须在独立桌面壳确认静态/动态帧率与真实任务起停同步。 |
 
-八个核心文件大小（B）：`manifest.json` 7639、`LICENSE` 1095、`page.mjs` 154354、`page.css` 36850、`desktop.js` 65868、`desktop.css` 91441、`web.mjs` 61110、`web.css` 117358。dist/ZIP 均为 16 个文件；ZIP 为 `release/theme-background-1.1.5.zip`，**1,370,019 B**，SHA-256 为 `b70a957055baa8033b15c0d240b8cceeb29c7b4faff871b3bcfa49242206a7db`。生成物不提交。
+八个核心文件大小（B）：`manifest.json` 7639、`LICENSE` 1095、`page.mjs` 154354、`page.css` 36850、`desktop.js` 65868、`desktop.css` 91441、`web.mjs` 61110、`web.css` 117358。dist/ZIP 均为 16 个文件；ZIP 为 `release/theme-background-1.1.5.zip`，**1,376,831 B**，SHA-256 为 `6371721639b01c8fa99421e13f9620c16f0a75fd22edccf22e380ecf3cc36602`。生成物不提交。
 
-管理页 UI 已通过隔离的无头 Chrome 真实渲染与 9 场景截屏核验；按约定未启停用户本机 CodexHost / Desktop 进程，M01–M13 的完整宿主集成与 Tauri GPU/窗口实测仍需在隔离宿主环境中复核，`assets/preview-settings.webp` 待实机发版时重截。
+管理页 UI 与三张正式预览图（`assets/preview-dark.webp`、`assets/preview-settings.webp`、`assets/preview-light.webp`）均已通过隔离的无头 Chrome 实景渲染重拍并核验通过；按约定未启停用户本机 CodexHost / Desktop 进程，M01–M13 的完整宿主集成与 Tauri GPU/窗口实测仍需在隔离宿主环境中复核。
 
 ## 1.0.0 实测（2026-11-25，CodexHost 0.26.0 / 0.26.1）
 
