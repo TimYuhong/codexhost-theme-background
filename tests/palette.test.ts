@@ -608,3 +608,24 @@ for (const source of ['system', 'light', 'dark'] as const) for (const hostScheme
     assert.ok([...f.body.attrs.keys()].every(attr => !attr.startsWith('data-cx-ext-theme-background-')))
   })
 }
+
+test('light wallpaper mode solidifies translucent and pale gray text into opaque deep ink without adding halos or strokes', () => {
+  const webCss = readFileSync('src/web/web.css', 'utf8')
+  const desktopCss = readFileSync('src/desktop/desktop.css', 'utf8')
+  const webLight = cssRule(webCss, 'html body[data-cx-ext-theme-background-backdrop][data-cx-ext-theme-background-light] {')
+  assert.match(webLight, /--tb-text:\s*#0b0e14;/)
+  assert.match(webLight, /--tb-muted:\s*#1b212c;/)
+  assert.doesNotMatch(webLight, /text-shadow|-webkit-text-stroke/)
+  assert.match(cssRule(webCss, 'html body[data-cx-ext-theme-background-backdrop][data-cx-ext-theme-background-light] [data-cx-region="sidebar"] :is([data-row-key], [role="treeitem"]) {'), /color:\s*var\(--tb-text\);/)
+  assert.match(cssRule(webCss, 'html body[data-cx-ext-theme-background-backdrop][data-cx-ext-theme-background-light] :is(input, textarea):not([data-tb-page] *)::placeholder {'), /opacity:\s*1;/)
+
+  const desktopLight = cssRule(desktopCss, ':root[data-cx-theme-background-backdrop][data-cx-theme-background-light] {')
+  assert.match(desktopLight, /--tb-text:\s*#0b0e14;/)
+  assert.match(desktopLight, /--tb-muted:\s*#1b212c;/)
+  assert.doesNotMatch(desktopLight, /text-shadow|-webkit-text-stroke/)
+  assert.match(cssRule(desktopCss, ':root[data-cx-theme-background-backdrop][data-cx-theme-background-light] nav[data-app-navigation-rail] :is([role="treeitem"], button, a):not(:disabled, [aria-disabled="true"]) {'), /color:\s*var\(--tb-text\);/)
+  assert.match(cssRule(desktopCss, ':root[data-cx-theme-background-backdrop][data-cx-theme-background-light] :is(nav[data-app-navigation-rail], [data-app-shell-main-surface]) :is(input, textarea)::placeholder {'), /opacity:\s*1;/)
+
+  assert.ok(contrast('#0b0e14', '#ffffff') >= 15)
+  assert.ok(contrast('#1b212c', '#ffffff') >= 12)
+})

@@ -96,6 +96,19 @@
   --tb-hover: color-mix(in srgb, var(--tb-accent) 7%, #eceff4);
   --tb-border: color-mix(in srgb, var(--tb-accent) 9%, #d3d8e0);
 }
+:root[data-cx-theme-background-backdrop][data-cx-theme-background-light] {
+  --tb-text: #0b0e14;
+  --tb-muted: #1b212c;
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+:root[data-cx-theme-background-backdrop][data-cx-theme-background-light] nav[data-app-navigation-rail] :is([role="treeitem"], button, a):not(:disabled, [aria-disabled="true"]) {
+  color: var(--tb-text);
+}
+:root[data-cx-theme-background-backdrop][data-cx-theme-background-light] :is(nav[data-app-navigation-rail], [data-app-shell-main-surface]) :is(input, textarea)::placeholder {
+  color: var(--tb-muted);
+  opacity: 1;
+}
 :root[data-cx-theme-background-palette],
 :root[data-cx-theme-background-palette] [data-theme],
 :root[data-cx-theme-background-palette] :is([data-app-shell-frame], [data-app-shell-main-surface]) {
