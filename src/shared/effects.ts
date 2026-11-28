@@ -4,6 +4,7 @@ import { createFontLoader } from './font-loader.ts'
 import type { MediaStore } from './media-db.ts'
 import type { RotationAction } from './rotation.ts'
 import { equal } from './sync.ts'
+import { isDocumentHidden } from './visibility.ts'
 import type { Notice, openNotices } from './sync.ts'
 
 export function createEffects(doc: Document, signal: AbortSignal, media: MediaStore, notices: Pick<ReturnType<typeof openNotices>, 'send'>, refresh: () => void) {
@@ -46,12 +47,12 @@ export function createEffects(doc: Document, signal: AbortSignal, media: MediaSt
     return poolChanged
   }
   function updateSchedule() {
-    if (!active || !base?.schedule.enabled) return
+    if (!active || isDocumentHidden(doc) || !base?.schedule.enabled) return
     reconcile()
     refresh()
   }
   const timer = active ? win.setInterval(() => {
-    if (doc.visibilityState !== 'visible' || !active) return
+    if (isDocumentHidden(doc) || !active) return
     const poolChanged = reconcile()
     if (base?.schedule.enabled) refresh()
     const pool = rotation()
@@ -84,7 +85,7 @@ export function createEffects(doc: Document, signal: AbortSignal, media: MediaSt
       if (notice.type === 'media-changed' && notice.id === config?.font.mediaId) font.retry()
     },
     focus() {
-      if (!active) return
+      if (!active || isDocumentHidden(doc)) return
       const poolChanged = reconcile()
       if (font.state === 'missing' || font.state === 'error') font.retry()
       if (rotation() && !poolChanged) void rotate('read')

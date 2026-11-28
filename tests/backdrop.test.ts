@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { getEventListeners } from 'node:events'
 import type { TestContext } from 'node:test'
 import { DEFAULT, LAYOUTS, NATIVE_DEFAULT, PATTERNS, SHADERS } from '../src/shared/config.ts'
 import { createFontLoader } from '../src/shared/font-loader.ts'
@@ -19,12 +20,15 @@ function browser(context: TestContext, initial = 300) {
   const objects: string[] = [], revoked: string[] = []
   const canvases: Canvas[] = [], images: Image[] = [], videos: Video[] = [], rafs = new Map<number, FrameRequestCallback>()
   const motion = Object.assign(new EventTarget(), { matches: false })
-  const win = {
+  const rootAttrs = new Set<string>()
+  const win = Object.assign(new EventTarget(), {
+    __codexhostWindowHidden: false,
     devicePixelRatio: 1, matchMedia: () => motion,
     requestAnimationFrame(callback: FrameRequestCallback) { rafs.set(++uid, callback); return uid },
     cancelAnimationFrame(id: number) { rafs.delete(id) },
-  }
+  })
   const doc = Object.assign(new EventTarget(), {
+    documentElement: { hasAttribute: (key: string) => rootAttrs.has(key) },
     defaultView: win, visibilityState: 'visible',
     createElement(name: string) {
       if (name === 'img') { const image = new Image(); images.push(image); return image }
@@ -112,7 +116,7 @@ function browser(context: TestContext, initial = 300) {
     tick(time: number) { for (const [id, fn] of [...rafs]) { rafs.delete(id); fn(time) } },
     failDecode() { decodeFailure = true }, mockGL(next: Partial<WebGLRenderingContext>) { gl = next }, fail2d() { supports2d = false },
     failSample() { sampleError = true }, setPixel(next: number[]) { pixel = next },
-    objects, revoked, images, videos, canvases, rafs, states, container, motion, doc, abort, copies,
+    objects, revoked, images, videos, canvases, rafs, states, container, motion, doc, abort, copies, rootAttrs, win,
     get disconnected() { return disconnected }, get draws() { return draws }, get samples() { return samples },
   }
 }
@@ -167,6 +171,55 @@ test('zero size allocates nothing; resize, opacity, motion, hide and dispose man
   b.resize(200, 200)
   assert.equal(b.canvases.length, 1)
 })
+for (const gate of ['flag', 'attribute'] as const) for (const kind of ['mesh', 'shader', 'video', 'composite-video'] as const) {
+  test(`shell ${gate} pauses ${kind} while document stays visible and removes listeners`, async context => {
+    const b = browser(context), layer = b.start(async () => new Blob(['video'], { type: 'video/webm' }))
+    let glDraws = 0
+    const noop = () => {}, object = () => ({})
+    if (kind === 'shader') b.mockGL({
+      createShader: object, shaderSource: noop, compileShader: noop, getShaderParameter: () => true,
+      createProgram: object, attachShader: noop, linkProgram: noop, getProgramParameter: () => true,
+      createBuffer: object, getAttribLocation: () => 0, bindBuffer: noop, bufferData: noop, enableVertexAttribArray: noop,
+      vertexAttribPointer: noop, useProgram: noop, getUniformLocation: object, uniform1f: noop, uniform2f: noop,
+      getError: () => 0, NO_ERROR: 0, viewport: noop, drawArrays: () => { glDraws++ }, isContextLost: () => false,
+      deleteShader: noop, deleteProgram: noop, deleteBuffer: noop, getExtension: () => null,
+    } as unknown as WebGLRenderingContext)
+    const setHidden = (hidden: boolean) => {
+      if (gate === 'flag') b.win.__codexhostWindowHidden = hidden
+      else if (hidden) b.rootAttrs.add('data-codexhost-window-hidden')
+      else b.rootAttrs.delete('data-codexhost-window-hidden')
+      b.win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden } }))
+    }
+    layer.update(kind === 'mesh' ? mesh : kind === 'shader' ? shader : {
+      ...DEFAULT, blur: kind === 'composite-video' ? 10 : 0,
+      source: { kind: 'local-video', id: 'clip', mime: 'video/webm' },
+    })
+    await flush()
+    b.tick(50)
+    assert.ok(kind === 'video' ? !b.videos[0].paused : b.rafs.size === 1)
+    setHidden(true)
+    const draws = b.draws + glDraws
+    assert.equal(b.doc.visibilityState, 'visible')
+    assert.equal(b.rafs.size, 0)
+    assert.ok(b.videos.every(video => video.paused && !video.autoplay))
+    b.resize(320, 320); b.tick(100)
+    assert.equal(b.draws + glDraws, draws)
+    assert.equal(layer.snapshot(), undefined)
+    setHidden(false); b.tick(200)
+    if (kind === 'video') assert.equal(b.videos[0].paused, false)
+    else assert.equal(b.rafs.size, 1)
+    if (kind !== 'video') assert.ok(b.draws + glDraws > draws)
+    if (gate === 'flag') layer.dispose(); else b.abort.abort()
+    assert.equal(getEventListeners(b.win, 'codexhost:window-hidden-change').length, 0)
+    assert.equal(getEventListeners(b.doc, 'visibilitychange').length, 0)
+    const finalDraws = b.draws + glDraws
+    setHidden(true); setHidden(false); b.tick(300)
+    assert.equal(b.draws + glDraws, finalDraws)
+    assert.equal(b.rafs.size, 0)
+    assert.deepEqual(b.revoked, b.objects)
+  })
+}
+
 test('late Blob cannot replace the current frame; URLs are consumer-owned and revoked once', async context => {
   let release!: (blob: Blob) => void
   const late = new Promise<Blob>(resolve => { release = resolve })
@@ -394,11 +447,33 @@ test('built-in preset wallpapers resolve via loadAsset, ignore stale generations
   layer.update({ ...DEFAULT, source: { kind: 'preset', id: 'forest' } })
   await flush()
   assert.deepEqual(b.states.at(-1), { state: 'unavailable', reason: 'image' })
-  // Default static HD WebP preset renders once onto raster canvas with zero ongoing animation
-  const live = b.start(undefined, true, path => Promise.resolve(path === 'assets/presets/default.webp' ? 'data:image/webp;base64,UklGRg==' : undefined))
+  // Default static HD WebP preset renders directly via native <img> with zero raster canvas allocation
+  const live = b.start(undefined, false, path => Promise.resolve(path === 'assets/presets/default.webp' ? 'data:image/webp;base64,UklGRg==' : undefined))
+  const beforeCanvases = b.canvases.length
   live.update({ ...DEFAULT, source: { kind: 'preset', id: 'default' } })
   await flush()
-  assert.deepEqual(b.states.at(-1), { state: 'ready', frameDark: true })
+  assert.deepEqual(b.states.at(-1), { state: 'ready', frameDark: null })
+  assert.equal(b.canvases.length, beforeCanvases, 'zero-blur static preset allocates no render canvas')
+  assert.equal(b.rafs.size, 0)
+  // Switching to blurred static image still uses a raster canvas for edge-clamped blur
+  b.resize(3840, 2160)
+  live.update({ ...DEFAULT, blur: 12, source: { kind: 'preset', id: 'default' } })
+  assert.equal(b.canvases.length, beforeCanvases + 1)
+  assert.ok(b.canvases.at(-1)!.width <= 2048)
   live.dispose()
+  layer.dispose()
+})
+
+test('dynamic generators preserve full 2048px cap and run smooth 60fps pacing without downsampling', context => {
+  const b = browser(context, 0), layer = b.start()
+  b.resize(10000, 5000)
+  layer.update({ ...DEFAULT, source: { kind: 'pattern', preset: 'rain', seed: 7, scale: 1, density: 0.8 } })
+  assert.equal(b.canvases.at(-1)!.width, 2048, 'preserves crisp 2048px cap without downsampling')
+  b.tick(100)
+  const drawsAfterFirst = b.draws
+  b.tick(110)
+  assert.equal(b.draws, drawsAfterFirst, '60fps pacing skips sub-16.6ms tick')
+  b.tick(118)
+  assert.ok(b.draws > drawsAfterFirst, '60fps pacing draws smoothly once >=16.7ms elapses')
   layer.dispose()
 })

@@ -4,7 +4,7 @@ import type { ThemeConfig } from '../shared/config.ts'
 import { createEffects } from '../shared/effects.ts'
 import { createMediaStore } from '../shared/media-db.ts'
 import { appearanceMarks, desktopHostScheme, nativeCanvas, reconcileMarks } from '../shared/palette.ts'
-import { createOtterPet } from '../shared/otter-pet.ts'
+import { createOtterPet, parseHostElapsedMs } from '../shared/otter-pet.ts'
 import { equal, openNotices, readSettings, watchFocus } from '../shared/sync.ts'
 import { createBackdrop } from '../render/backdrop-layer.ts'
 import type { Backdrop, RenderState } from '../render/backdrop-layer.ts'
@@ -25,6 +25,7 @@ const DESKTOP_COMPOSERS = [
   DESKTOP_SURFACE,
 ] as const
 const DESKTOP_PET_WATCH = '[data-composer-rail], [data-composer-rail-item], [data-composer-surface-variant]'
+const DESKTOP_RUNNING_SEL = '[data-chat-running], [data-turn-status="running"], [data-composer-stop], [data-codex-composer-root] button:is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="Interrupt" i], [aria-label*="中断"])'
 const DESKTOP_PET_SCOPE = `${DESKTOP_COMPOSER_ROOT}, [data-composer-rail]`
 const SKIP_SCAN_TAGS = new Set(['SPAN', 'CODE', 'PRE', 'P', 'LI', 'A', 'STRONG', 'EM', 'SVG', 'PATH', 'BR', 'TR', 'TD', 'TH', 'G', 'CIRCLE', 'RECT', 'LINE'])
 
@@ -35,11 +36,20 @@ function activate(api: DesktopApi): Dispose {
   const forced = win.matchMedia('(forced-colors: active)')
   const reduced = win.matchMedia('(prefers-reduced-transparency: reduce)')
   const marks = new Set<string>(), media = createMediaStore()
+  const detectDesktopActivity = () => {
+    const scope = doc.querySelector<HTMLElement>('[data-app-shell-active-page="true"]') ?? doc
+    const sessionKey = scope instanceof Element
+      ? (scope.getAttribute('data-thread-id') ?? scope.getAttribute('data-conversation-session') ?? undefined)
+      : undefined
+    const runningEl = scope.querySelector<HTMLElement>('[data-chat-running]')
+    if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent) }
+    return { active: !!scope.querySelector(DESKTOP_RUNNING_SEL), sessionKey }
+  }
   const pet = createOtterPet(doc, DESKTOP_COMPOSERS, host => {
     const container = doc.createElement('div')
     api.dom.mount(container, host, 'append')
     return { container, dispose() { container.remove() } }
-  }, DESKTOP_COMPOSER_ROOT)
+  }, DESKTOP_COMPOSER_ROOT, { detectActivity: detectDesktopActivity })
   let cachedAsset: { path: string; promise: Promise<string | undefined> } | undefined
   const loadAsset = (path: string) => {
     if (cachedAsset?.path === path) return cachedAsset.promise
@@ -65,9 +75,14 @@ function activate(api: DesktopApi): Dispose {
     }
   }
   const scheme = () => desktopHostScheme(root, dark.matches)
+  let cachedBase: { scheme: 'light' | 'dark'; value: string } | undefined
   function baseColor() {
+    const s = scheme()
+    if (cachedBase?.scheme === s) return cachedBase.value
     const native = win.getComputedStyle(root).getPropertyValue('--vscode-editor-background').trim()
-    return /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(native) ? native : nativeCanvas(scheme())
+    const value = /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(native) ? native : nativeCanvas(s)
+    cachedBase = { scheme: s, value }
+    return value
   }
   function applyMarks() {
     if (!active || api.signal.aborted) return
@@ -117,6 +132,12 @@ function activate(api: DesktopApi): Dispose {
     }
     return false
   }
+  const hasAnyElement = (nodes: NodeList) => {
+    for (const node of nodes) {
+      if (node.nodeType === 1 && !SKIP_SCAN_TAGS.has((node as Element).tagName)) return true
+    }
+    return false
+  }
   const observer = new MutationObserver(records => {
     let needsRefresh = false
     const layerAlive = !!layer?.isConnected && !!anchorEl?.isConnected
@@ -125,7 +146,7 @@ function activate(api: DesktopApi): Dispose {
     const needPet = !forced.matches && !pet.isHealthy()
     if (!layerAlive || settingsLost || petLost) {
       for (const item of records) {
-        if (item.type === 'attributes') { needsRefresh = true; break }
+        if (item.type === 'attributes') { cachedBase = undefined; needsRefresh = true; break }
         if (layer?.contains(item.target)) continue
         if (!layer?.isConnected || settingsLost || petLost || hasRelevantNode(item.addedNodes, ANCHOR) || hasRelevantNode(item.removedNodes, ANCHOR)) {
           needsRefresh = true; break
@@ -134,13 +155,18 @@ function activate(api: DesktopApi): Dispose {
     } else {
       const watchSel = !settingsShellEl && needPet ? `${SETTINGS_SHELL}, ${DESKTOP_PET_WATCH}` : !settingsShellEl ? SETTINGS_SHELL : needPet ? DESKTOP_PET_WATCH : ''
       for (const item of records) {
-        if (item.type === 'attributes') { needsRefresh = true; break }
+        if (item.type === 'attributes') { cachedBase = undefined; needsRefresh = true; break }
         if (layer?.contains(item.target)) continue
-        if (watchSel && hasRelevantNode(item.addedNodes, watchSel)) {
+        const hasAdded = hasAnyElement(item.addedNodes)
+        const hasRemoved = hasAnyElement(item.removedNodes)
+        if (!hasAdded && !hasRemoved) continue
+        if (watchSel && hasAdded && hasRelevantNode(item.addedNodes, watchSel)) {
           needsRefresh = true; break
         }
-        if (!forced.matches && item.target.nodeType === 1 && (item.target as Element).closest(DESKTOP_PET_SCOPE)) {
-          if (hasRelevantNode(item.addedNodes, DESKTOP_PET_WATCH) || hasRelevantNode(item.removedNodes, DESKTOP_PET_WATCH)) {
+        if (!forced.matches && item.target.nodeType === 1 && !SKIP_SCAN_TAGS.has((item.target as Element).tagName) &&
+          (item.target as Element).closest(DESKTOP_PET_SCOPE)) {
+          if ((hasAdded && (hasRelevantNode(item.addedNodes, DESKTOP_PET_WATCH) || hasRelevantNode(item.addedNodes, DESKTOP_RUNNING_SEL))) ||
+            (hasRemoved && (hasRelevantNode(item.removedNodes, DESKTOP_PET_WATCH) || hasRelevantNode(item.removedNodes, DESKTOP_RUNNING_SEL)))) {
             needsRefresh = true; break
           }
         }

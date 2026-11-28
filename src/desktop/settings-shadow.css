@@ -47,13 +47,29 @@
   backdrop-filter: var(--tb-b-settings, none);
 }
 :host-context([data-cx-theme-background-s-settings]) :is(.settings-layout, .settings-page) { background: var(--tb-settings-clear); }
+:host-context([data-cx-theme-background-s-settings]) .settings-extensions__sticky-bar {
+  background: var(--tb-settings-plate);
+  backdrop-filter: var(--tb-b-settings, none);
+}
+:host-context([data-cx-theme-background-s-settings]) .settings-extensions__sticky-bar::after { background: none; }
+:host-context([data-cx-theme-background-tone]) :is(.settings-extensions-card, .settings-extensions-card--featured, .settings-extensions__import-button, .settings-extensions-btn-install, .settings-extensions__search-input),
+:host-context([data-cx-theme-background-backdrop]) :is(.settings-extensions-card, .settings-extensions-card--featured, .settings-extensions__import-button, .settings-extensions-btn-install, .settings-extensions__search-input),
+:host-context([data-cx-theme-background-tone]) .settings-extensions-segmented__tab[aria-selected="true"],
+:host-context([data-cx-theme-background-backdrop]) .settings-extensions-segmented__tab[aria-selected="true"] {
+  background-color: var(--tb-surface);
+  color: var(--tb-text);
+}
 :host-context([data-cx-theme-background-s-sidebar]) .settings-sidebar {
   background: var(--tb-settings-sidebar-plate);
   backdrop-filter: var(--tb-b-sidebar, none);
 }
-:host-context([data-cx-theme-background-s-card]) .settings-card {
+:host-context([data-cx-theme-background-s-card]) :is(.settings-card, .settings-extensions-card, .settings-extensions-card--featured, .settings-extensions__import-button, .settings-extensions-btn-install),
+:host-context([data-cx-theme-background-s-card]) .settings-extensions-segmented__tab[aria-selected="true"] {
   background-color: color-mix(in srgb, var(--tb-surface) var(--tb-p-card), transparent);
   backdrop-filter: var(--tb-b-card, none);
+}
+:host-context([data-cx-theme-background-s-card]) :is(.settings-extensions__import-button, .settings-extensions-btn-install):hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--tb-hover) var(--tb-p-card), transparent);
 }
 :host-context([data-cx-theme-background-s-card]) :is([role="menu"], [role="listbox"]) {
   background-color: var(--tb-surface);

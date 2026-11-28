@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { getEventListeners } from 'node:events'
+import { isDocumentHidden, watchVisibility } from '../src/shared/visibility.ts'
 import type { JsonObject, StorageApi } from '../src/host-api.ts'
 import { DEFAULT, MAX_SETTINGS, NATIVE_DEFAULT, readAppearance, UUID4 } from '../src/shared/config.ts'
 import { mediaPage } from '../src/page/library.ts'
 import { profilesPage } from '../src/page/profiles.ts'
-import { createOtterPet, OTTER_ACCENT_PATH, OTTER_BODY_PATH } from '../src/shared/otter-pet.ts'
+import { createOtterPet, formatElapsedClock, OTTER_ACCENT_PATH, OTTER_BODY_PATH, parseHostElapsedMs } from '../src/shared/otter-pet.ts'
 import type { MediaRecord, MediaStore } from '../src/shared/media-db.ts'
 import { fixtures } from './page-fixture.ts'
 import { CHANNEL, editSettings, openNotices, readSettings, uuid, watchFocus } from '../src/shared/sync.ts'
@@ -459,10 +461,11 @@ test('otter composer pet mounts official silhouette, reacts to typing and clicks
   let nextTimer = 0
   const doc = Object.assign(new EventTarget(), {
     visibilityState: 'visible',
-    defaultView: {
+    defaultView: Object.assign(new EventTarget(), {
+      __codexhostWindowHidden: false,
       setTimeout(fn: () => void) { const id = ++nextTimer; timers.set(id, fn); return id },
       clearTimeout(id: number) { timers.delete(id) },
-    },
+    }),
     querySelector: (sel: string) => sel === '[data-composer-card]' ? hostEl : null,
     createElement: (tag: string) => makeNode(tag),
     createElementNS: (_ns: string, tag: string) => makeNode(tag),
@@ -496,6 +499,28 @@ test('otter composer pet mounts official silhouette, reacts to typing and clicks
   petBox.dispatchEvent(new Event('click'))
   assert.equal(petBox.dataset.tbPetMood, 'hop')
   assert.equal(petBox.children[2].hidden, false)
+
+  const win = doc.defaultView as Window & { __codexhostWindowHidden?: boolean }
+  win.__codexhostWindowHidden = true
+  win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: true } }))
+  assert.equal(petBox.attrs.has('data-tb-pet-hidden'), true)
+  assert.equal(timers.size, 0)
+  assert.equal(petBox.dataset.tbPetMood, 'idle')
+  assert.equal(petBox.children[2].hidden, true)
+  hostEl.dispatchEvent(new Event('input'))
+  assert.equal(timers.size, 0)
+  win.__codexhostWindowHidden = false
+  win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: false } }))
+  assert.equal(petBox.attrs.has('data-tb-pet-hidden'), false)
+  hostEl.dispatchEvent(new Event('input'))
+  assert.equal(petBox.dataset.tbPetMood, 'typing')
+  let shellAttr = true
+  Object.assign(doc, { documentElement: { hasAttribute: () => shellAttr } })
+  win.dispatchEvent(new Event('codexhost:window-hidden-change'))
+  assert.equal(petBox.attrs.has('data-tb-pet-hidden'), true)
+  shellAttr = false
+  win.dispatchEvent(new Event('codexhost:window-hidden-change'))
+  assert.equal(petBox.attrs.has('data-tb-pet-hidden'), false)
 
   // Priority anchor re-mounts onto a higher dock when present while still listening to composer input
   const dockRoot = makeNode('host')
@@ -584,6 +609,184 @@ test('otter composer pet mounts official silhouette, reacts to typing and clicks
   assert.equal(pet.isHealthy(), false)
   assert.equal(hostEl.children.length, 0)
   assert.equal(timers.size, 0)
+  assert.equal(getEventListeners(win, 'codexhost:window-hidden-change').length, 0)
+  assert.equal(getEventListeners(doc, 'visibilitychange').length, 0)
+  win.__codexhostWindowHidden = true
+  win.dispatchEvent(new Event('codexhost:window-hidden-change'))
+  assert.equal(petBox.attrs.has('data-tb-pet-hidden'), false)
+})
+
+test('otter pet sprouts bubbling thinking timer during task execution, preserves timer across migrations/hide, and celebrates on completion', () => {
+  assert.equal(formatElapsedClock(-500), '0.0s')
+  assert.equal(formatElapsedClock(5000), '5.0s')
+  assert.equal(formatElapsedClock(12340), '12.3s')
+  assert.equal(formatElapsedClock(83000), '1m 23.0s')
+  assert.equal(formatElapsedClock(3725000), '1h 02m')
+  assert.equal(parseHostElapsedMs('深度思考中 12秒'), 12000)
+  assert.equal(parseHostElapsedMs('Deep diving for 1m 23s'), 83000)
+  assert.equal(parseHostElapsedMs('1小时2分3秒'), 3723000)
+  assert.equal(parseHostElapsedMs('01:45'), 105000)
+  assert.equal(parseHostElapsedMs('Thinking...'), undefined)
+
+  class FakeNode extends EventTarget {
+    tag: string
+    textContent = ''
+    hidden = false
+    dataset: Record<string, string> = {}
+    style: Record<string, string> = {}
+    attrs = new Map<string, string>()
+    children: FakeNode[] = []
+    parent: FakeNode | null = null
+    #classes = new Set<string>()
+    constructor(tag: string) { super(); this.tag = tag }
+    get className() { return [...this.#classes].join(' ') }
+    set className(v: string) { this.#classes.clear(); for (const c of v.split(/\s+/).filter(Boolean)) this.#classes.add(c) }
+    get isConnected() { return this.parent !== null || this.tag === 'host' }
+    get offsetWidth() { return 68 }
+    classList = { add: (...c: string[]) => c.forEach(x => this.#classes.add(x)), remove: (...c: string[]) => c.forEach(x => this.#classes.delete(x)) }
+    setAttribute(k: string, v: string) { this.attrs.set(k, v) }
+    toggleAttribute(k: string, force?: boolean) { if (force === false) this.attrs.delete(k); else this.attrs.set(k, '') }
+    append(...nodes: FakeNode[]) { for (const n of nodes) { n.parent = this; this.children.push(n) } }
+    remove() { if (!this.parent) return; const i = this.parent.children.indexOf(this); if (i >= 0) this.parent.children.splice(i, 1); this.parent = null }
+    matches() { return false }
+  }
+  const makeNode = (tag: string) => new FakeNode(tag)
+
+  let now = 100000
+  const realNow = Date.now
+  Date.now = () => now
+  try {
+    const timeouts = new Map<number, { fn: () => void; ms: number }>()
+    const intervals = new Map<number, { fn: () => void; ms: number }>()
+    let tid = 0
+    let reducedMotion = false
+    const root = makeNode('host'), composer = makeNode('div'), dock = makeNode('div')
+    root.append(composer, dock)
+    let useDock = false
+    const win = Object.assign(new EventTarget(), {
+      __codexhostWindowHidden: false,
+      navigator: { language: 'zh-CN' },
+      matchMedia: (q: string) => ({ matches: q.includes('prefers-reduced-motion') ? reducedMotion : false }),
+      setTimeout: (fn: () => void, ms: number) => { const id = ++tid; timeouts.set(id, { fn, ms }); return id },
+      clearTimeout: (id: number) => { timeouts.delete(id) },
+      setInterval: (fn: () => void, ms: number) => { const id = ++tid; intervals.set(id, { fn, ms }); return id },
+      clearInterval: (id: number) => { intervals.delete(id) },
+    })
+    const doc = Object.assign(new EventTarget(), {
+      visibilityState: 'visible',
+      documentElement: { lang: 'zh-CN', hasAttribute: () => false },
+      defaultView: win,
+      querySelector: (sel: string) => sel === '[data-queue-dock]' ? (useDock ? dock : null) : composer,
+      createElement: (tag: string) => makeNode(tag),
+      createElementNS: (_ns: string, tag: string) => makeNode(tag),
+    }) as unknown as Document
+
+    let activity: { active: boolean; sessionKey?: string; elapsedMs?: number } = { active: false, sessionKey: 's1' }
+    const pet = createOtterPet(doc, ['[data-queue-dock]', '[data-composer-card]'], target => {
+      const container = makeNode('div')
+      ;(target as unknown as FakeNode).append(container)
+      return { container: container as unknown as HTMLElement, dispose() { container.remove() } }
+    }, '[data-composer-card]', { detectActivity: () => activity })
+
+    pet.sync(true)
+    const box = composer.children[0]
+    const bubble = box.children[3]
+    const pill = bubble.children[0]
+    const lattice = pill.children[0], labelStack = pill.children[1], clock = pill.children[2]
+    const latticeRun = lattice.children[0], latticeMark = lattice.children[1]
+    const workLabel = labelStack.children[0], doneLabel = labelStack.children[1]
+    assert.equal(bubble.hidden, true)
+    assert.equal(intervals.size, 0)
+    // Verify LatticeLoader 3x3 pixel matrix (8 lit orbital cells + 1 center hole; 4 pixel checkmark cells)
+    assert.equal(latticeRun.children.length, 9)
+    assert.equal(latticeRun.children.filter(c => c.className.includes('tb-otter-cell-lit')).length, 8)
+    assert.equal(latticeRun.children[4].className.includes('tb-otter-cell-hole'), true)
+    assert.equal(latticeRun.children[0].style.animationDelay, '0ms')
+    assert.equal(latticeRun.children[1].style.animationDelay, '108ms')
+    assert.equal(latticeMark.children.length, 9)
+    assert.deepEqual(
+      latticeMark.children.map((c, i) => (c.className.includes('tb-otter-cell-done') ? i : -1)).filter(i => i >= 0),
+      [2, 3, 5, 7],
+    )
+
+    // Task begins (already 83s in on host) -> working mood + bubble + live decisecond clock
+    activity = { active: true, sessionKey: 's1', elapsedMs: 83000 }
+    pet.sync(true)
+    assert.equal(box.dataset.tbPetMood, 'working')
+    assert.equal(bubble.hidden, false)
+    assert.equal(bubble.dataset.tbBubbleState, 'working')
+    assert.equal(workLabel.attrs.has('data-active'), true)
+    assert.equal(doneLabel.attrs.has('data-active'), false)
+    assert.equal(workLabel.textContent, '思考中')
+    assert.equal(clock.textContent, '1m 23.0s')
+    assert.equal(intervals.size, 1)
+    assert.equal([...intervals.values()][0].ms, 100)
+
+    // Clock advances smoothly at decisecond precision
+    now += 2300
+    for (const item of [...intervals.values()]) item.fn()
+    assert.equal(clock.textContent, '1m 25.3s')
+
+    // Clicking otter while working hops then returns to 'working'
+    box.dispatchEvent(new Event('click'))
+    assert.equal(box.dataset.tbPetMood, 'hop')
+    for (const [id, item] of [...timeouts]) { if (item.ms === 720) { timeouts.delete(id); item.fn() } }
+    assert.equal(box.dataset.tbPetMood, 'working')
+
+    // Window hidden pauses interval without losing elapsed start time; reduced motion uses 1000ms cadence
+    win.__codexhostWindowHidden = true
+    win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: true } }))
+    assert.equal(intervals.size, 0)
+    now += 4700
+    reducedMotion = true
+    win.__codexhostWindowHidden = false
+    win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: false } }))
+    assert.equal(intervals.size, 1)
+    assert.equal([...intervals.values()][0].ms, 1000)
+    assert.equal(box.dataset.tbPetMood, 'working')
+    assert.equal(clock.textContent, '1m 30.0s')
+
+    // Mid-task anchor migration to queue dock preserves elapsed timer
+    reducedMotion = false
+    useDock = true
+    pet.sync(true)
+    const dockBox = dock.children[0]
+    const dockBubble = dockBox.children[3]
+    const dockPill = dockBubble.children[0]
+    assert.equal(dockBox.dataset.tbPetMood, 'working')
+    assert.equal(dockBubble.hidden, false)
+    assert.equal(dockPill.children[2].textContent, '1m 30.0s')
+
+    // Task completes -> celebrate mood + LatticeLoader checkmark morph + ThoughtLine settle -> hides after hold timeout
+    now += 3000
+    activity = { active: false, sessionKey: 's1' }
+    pet.sync(true)
+    assert.equal(intervals.size, 0)
+    assert.equal(dockBox.dataset.tbPetMood, 'celebrate')
+    assert.equal(dockBubble.hidden, false)
+    assert.equal(dockBubble.dataset.tbBubbleState, 'done')
+    assert.equal(dockPill.children[1].children[0].attrs.has('data-active'), false)
+    assert.equal(dockPill.children[1].children[1].attrs.has('data-active'), true)
+    assert.equal(dockPill.children[1].children[1].textContent, '已完成')
+    assert.equal(dockPill.children[2].textContent, '1m 33.0s')
+    for (const [id, item] of [...timeouts]) { if (item.ms === 1800) { timeouts.delete(id); item.fn() } }
+    assert.equal(dockBubble.hidden, true)
+
+    // Switching sessions from running s1 to idle s2 hides immediately without celebrating
+    activity = { active: true, sessionKey: 's1' }
+    pet.sync(true)
+    now += 4000
+    activity = { active: false, sessionKey: 's2' }
+    pet.sync(true)
+    assert.equal(dockBubble.hidden, true)
+    assert.equal(dockBox.dataset.tbPetMood, 'idle')
+
+    pet.dispose()
+    assert.equal(intervals.size, 0)
+    assert.equal(timeouts.size, 0)
+  } finally {
+    Date.now = realNow
+  }
 })
 
 test('notifications supersede old reads and never start writes; disposes during a read', async () => {
@@ -641,6 +844,67 @@ test('focus/visibility reads are single flight, hidden intervals are stopped, an
   await turn()
   assert.equal(h.stats.reads, reads + 2)
   assert.equal(h.stats.writes, 0)
+})
+
+test('visibility combines browser, shell flag and attribute; dispose and abort remove both listeners', () => {
+  const attrs = new Set<string>(), win = Object.assign(new EventTarget(), { __codexhostWindowHidden: false })
+  const doc = Object.assign(new EventTarget(), { defaultView: win, visibilityState: 'visible',
+    documentElement: { hasAttribute: (name: string) => attrs.has(name) } })
+  const document = doc as unknown as Document, seen: boolean[] = [], signal = new AbortController()
+  const off = watchVisibility(document, () => seen.push(isDocumentHidden(document)), signal.signal)
+  assert.equal(isDocumentHidden(document), false)
+  win.__codexhostWindowHidden = true; win.dispatchEvent(new Event('codexhost:window-hidden-change'))
+  attrs.add('data-codexhost-window-hidden')
+  win.__codexhostWindowHidden = false; win.dispatchEvent(new Event('codexhost:window-hidden-change'))
+  doc.visibilityState = 'hidden'; attrs.clear(); doc.dispatchEvent(new Event('visibilitychange'))
+  doc.visibilityState = 'visible'; doc.dispatchEvent(new Event('visibilitychange'))
+  assert.deepEqual(seen, [true, true, true, false])
+  off(); off()
+  assert.equal(getEventListeners(signal.signal, 'abort').length, 0)
+  watchVisibility(document, () => seen.push(false), signal.signal)
+  signal.abort()
+  watchVisibility(document, () => seen.push(false), signal.signal)
+  assert.equal(getEventListeners(win, 'codexhost:window-hidden-change').length, 0)
+  assert.equal(getEventListeners(doc, 'visibilitychange').length, 0)
+  win.dispatchEvent(new Event('codexhost:window-hidden-change')); doc.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(seen.length, 4)
+})
+
+for (const gate of ['flag', 'attribute'] as const) test(`shell ${gate} stops focus polling until visible and cleans up`, () => {
+  const timers = new Map<number, () => void>(), calls: boolean[] = []
+  let id = 0, hiddenAttr = false
+  const win = Object.assign(new EventTarget(), { __codexhostWindowHidden: false,
+    setInterval(run: () => void, ms: number) { assert.equal(ms, 5000); timers.set(++id, run); return id },
+    clearInterval(id: number) { timers.delete(id) },
+  })
+  const doc = Object.assign(new EventTarget(), { defaultView: win, visibilityState: 'visible',
+    documentElement: { hasAttribute: () => hiddenAttr } }) as unknown as Document
+  const hidden = (next: boolean) => {
+    if (gate === 'flag') win.__codexhostWindowHidden = next; else hiddenAttr = next
+    win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: next } }))
+  }
+  hidden(true)
+  const stop = watchFocus(doc, periodic => calls.push(periodic), true)
+  assert.equal(timers.size, 0)
+  win.dispatchEvent(new Event('focus'))
+  assert.deepEqual(calls, [])
+  hidden(false)
+  assert.deepEqual(calls, [false])
+  assert.equal(timers.size, 1)
+  for (const timer of timers.values()) timer()
+  assert.deepEqual(calls, [false, true])
+  hidden(true)
+  assert.equal(timers.size, 0)
+  win.dispatchEvent(new Event('focus'))
+  assert.equal(calls.length, 2)
+  hidden(false)
+  assert.deepEqual(calls, [false, true, false])
+  stop(); stop()
+  assert.equal(timers.size, 0)
+  assert.equal(getEventListeners(win, 'codexhost:window-hidden-change').length, 0)
+  assert.equal(getEventListeners(doc, 'visibilitychange').length, 0)
+  hidden(true); hidden(false); win.dispatchEvent(new Event('focus'))
+  assert.equal(calls.length, 3)
 })
 
 test('BC carries only notices and rejects invalid messages; HTTP UUID fallback is v4', async context => {

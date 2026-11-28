@@ -7,6 +7,9 @@ import type { Key } from './i18n.ts'
 
 const FALLBACK = '#6879ed', SIZE = 256, CENTER = SIZE / 2, OUTER = 120, INNER = 97, HALF = 65
 const TAU = Math.PI * 2
+const RECOMMENDED_SWATCHES = ['#e594b8', '#6888d8', '#3da58a', '#e5a952', '#a85d26', '#9e4260', '#8b73dc', '#4b9cd3'] as const
+const COLOR_FORMATS = ['hex', 'rgb', 'hsl'] as const
+type ColorFormat = typeof COLOR_FORMATS[number]
 const colorOf = (h: number, s: number, v: number) => rgbToHex(hslToRgb(...hsvToHsl(h, s, v)))
 
 export function colorsPage(ui: Ui, panel: HTMLElement, edit: (changes: Partial<Appearance>) => void,
@@ -36,13 +39,61 @@ export function colorsPage(ui: Ui, panel: HTMLElement, edit: (changes: Partial<A
   const name = make('div', sample)
   text(make('strong', name), 'accentPreview')
   const colorCode = make('div', name, 'tb-code')
-  const hex = input(controls, 'hex', 'text'), rgb = input(controls, 'rgb', 'text'), hsl = input(controls, 'hsl', 'text')
-  for (const node of [hex, rgb, hsl]) { node.spellcheck = false; node.autocomplete = 'off'; node.maxLength = 48; node.classList.add('tb-code') }
+  const swatchRow = make('div', controls, 'tb-swatches')
+  swatchRow.setAttribute('role', 'group')
+  label(swatchRow, 'recommendedColors')
+  const swatchButtons = RECOMMENDED_SWATCHES.map(color => {
+    const btn = make('button', swatchRow, 'tb-swatch-btn')
+    btn.type = 'button'
+    btn.style.setProperty('--tb-swatch', color)
+    btn.setAttribute('aria-label', color)
+    btn.dataset.tbSwatch = color
+    on(btn, 'click', () => {
+      if (locked()) return
+      edit({ accent: color })
+      save()
+    })
+    return { color, btn }
+  })
+  const formatWrap = make('div', controls, 'tb-color-format')
+  const formatBar = make('div', formatWrap, 'tb-segments tb-format-tabs')
+  formatBar.setAttribute('role', 'group')
+  label(formatBar, 'colorFormat')
+  let activeFormat: ColorFormat = 'hex'
+  const formatButtons = COLOR_FORMATS.map(fmt => {
+    const btn = button(formatBar, fmt, () => {
+      activeFormat = fmt
+      syncFormat()
+    })
+    btn.dataset.tbColorFormat = fmt
+    return { fmt, btn }
+  })
+  const hex = input(formatWrap, 'hex', 'text')
+  const rgb = input(formatWrap, 'rgb', 'text')
+  const hsl = input(formatWrap, 'hsl', 'text')
+  const formatInputs: Record<ColorFormat, HTMLInputElement> = { hex, rgb, hsl }
+  for (const node of [hex, rgb, hsl]) {
+    node.spellcheck = false; node.autocomplete = 'off'; node.maxLength = 48; node.classList.add('tb-code')
+  }
   const invalid = text(make('p', controls, 'tb-error'), 'colorError')
   invalid.setAttribute('role', 'alert'); invalid.hidden = true
-  const axes = [slider(controls, 'hue', 0, 360, 1, h => set(h, hsv[1], hsv[2])),
-    slider(controls, 'saturation', 0, 100, 1, s => set(hsv[0], s / 100, hsv[2])),
-    slider(controls, 'value', 0, 100, 1, v => set(hsv[0], hsv[1], v / 100))]
+  let formatted: Record<ColorFormat, string> = { hex: FALLBACK.toUpperCase(), rgb: '104, 121, 237', hsl: '232, 79%, 67%' }
+  function syncFormat() {
+    for (const { fmt, btn } of formatButtons) btn.setAttribute('aria-pressed', String(activeFormat === fmt))
+    for (const fmt of COLOR_FORMATS) {
+      const field = formatInputs[fmt]
+      const visible = fmt === activeFormat
+      const slot = field.parentElement && field.parentElement !== formatWrap ? field.parentElement : field
+      slot.hidden = !visible
+      if (!visible) {
+        if (field.getAttribute('aria-invalid') === 'true') value(field, formatted[fmt])
+        field.removeAttribute('aria-invalid')
+      }
+    }
+    const activeNode = formatInputs[activeFormat]
+    invalid.hidden = activeNode.getAttribute('aria-invalid') !== 'true'
+  }
+  syncFormat()
   const modes = choices(controls, 'scheme', SCHEMES, schemeOverride => { edit({ schemeOverride }); save() })
   text(make('p', controls, 'tb-hint'), 'autoHint')
   const actions = make('div', controls, 'tb-actions')
@@ -51,6 +102,14 @@ export function colorsPage(ui: Ui, panel: HTMLElement, edit: (changes: Partial<A
   button(actions, 'restoreColor', () => { edit({ accent: null, schemeOverride: 'auto' }); save() })
   const status = make('p', controls, 'tb-hint')
   status.setAttribute('aria-live', 'polite')
+  const hsvDetails = make('details', controls, 'tb-disclosure tb-hsv-disclosure')
+  hsvDetails.dataset.tbHsvDisclosure = ''
+  const hsvSummary = make('summary', hsvDetails, 'tb-disclosure-summary')
+  text(make('span', hsvSummary), 'fineTuneSliders')
+  const hsvBody = make('div', hsvDetails, 'tb-compact')
+  const axes = [slider(hsvBody, 'hue', 0, 360, 1, h => set(h, hsv[1], hsv[2])),
+    slider(hsvBody, 'saturation', 0, 100, 1, s => set(hsv[0], s / 100, hsv[2])),
+    slider(hsvBody, 'value', 0, 100, 1, v => set(hsv[0], hsv[1], v / 100))]
   let hsv: [number, number, number] = [237, 0.5, 0.9], last: string | null | undefined, working = false
   let pointer: { id: number; zone: 'hue' | 'square' } | undefined
   function marker(x: number, y: number) {
@@ -150,9 +209,15 @@ export function colorsPage(ui: Ui, panel: HTMLElement, edit: (changes: Partial<A
     if (appearance.accent !== last) { last = appearance.accent; hsv = hslToHsv(...hslValue); paint() }
     sample.style.setProperty('--tb-swatch', appearance.accent ?? 'var(--cx-page-accent)')
     colorCode.textContent = appearance.accent ?? ui.t('restoreColor')
-    if (!hex.matches(':focus')) value(hex, hexValue.toUpperCase())
-    if (!rgb.matches(':focus')) value(rgb, channels.join(', '))
-    if (!hsl.matches(':focus')) value(hsl, `${Math.round(hslValue[0])}, ${Math.round(hslValue[1] * 100)}%, ${Math.round(hslValue[2] * 100)}%`)
+    for (const item of swatchButtons) item.btn.setAttribute('aria-pressed', String(appearance.accent === item.color))
+    formatted = {
+      hex: hexValue.toUpperCase(),
+      rgb: channels.join(', '),
+      hsl: `${Math.round(hslValue[0])}, ${Math.round(hslValue[1] * 100)}%, ${Math.round(hslValue[2] * 100)}%`,
+    }
+    if (!hex.matches(':focus')) value(hex, formatted.hex)
+    if (!rgb.matches(':focus')) value(rgb, formatted.rgb)
+    if (!hsl.matches(':focus')) value(hsl, formatted.hsl)
     axes.forEach((axis, index) => axis.set(Math.round(hsv[index] * (index ? 100 : 1))))
     modes.set(appearance.schemeOverride)
   }

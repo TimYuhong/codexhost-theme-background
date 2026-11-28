@@ -4,7 +4,7 @@ import type { ThemeConfig } from '../shared/config.ts'
 import { createEffects } from '../shared/effects.ts'
 import { createMediaStore } from '../shared/media-db.ts'
 import { appearanceMarks, nativeCanvas, reconcileMarks } from '../shared/palette.ts'
-import { createOtterPet } from '../shared/otter-pet.ts'
+import { createOtterPet, parseHostElapsedMs } from '../shared/otter-pet.ts'
 import { openNotices, readSettings, watchFocus } from '../shared/sync.ts'
 import { createBackdrop } from '../render/backdrop-layer.ts'
 import type { Backdrop, RenderState } from '../render/backdrop-layer.ts'
@@ -20,6 +20,9 @@ const PET_ANCHORS = [
   COMPOSER,
 ] as const
 const PET_WATCH = '[data-testid="todo-panel"], [data-queue-dock], [data-composer-top-bar], [data-composer-card]'
+const ACTIVITY_WATCH = '[data-chat-running], [data-conversation-session]'
+const WEB_STOP_BTN = '[data-composer-card] [data-toolbar-fixed="end"] button svg rect[width="10"][height="10"]'
+const SKIP_SCAN_TAGS = new Set(['SPAN', 'CODE', 'PRE', 'P', 'LI', 'A', 'STRONG', 'EM', 'SVG', 'PATH', 'BR', 'TR', 'TD', 'TH', 'G', 'CIRCLE', 'RECT', 'LINE'])
 const PREVIEW = 'data-codexhost-wallpaper-previewing'
 const WINDOWS_TITLEBAR = 'data-windows-titlebar'
 
@@ -29,15 +32,28 @@ export function activate(api: WebApi): Dispose {
   const forced = win.matchMedia('(forced-colors: active)')
   const reduced = win.matchMedia('(prefers-reduced-transparency: reduce)')
   const media = createMediaStore(), marks = new Set<string>(), chrome = createWindowChrome(doc)
-  const pet = createOtterPet(doc, PET_ANCHORS, host => api.dom.mount(host, 'append'), COMPOSER)
+  const detectWebActivity = () => {
+    const runningEl = doc.querySelector<HTMLElement>('[data-chat-running]')
+    const sessionKey = doc.querySelector<HTMLElement>('[data-conversation-session]')?.getAttribute('data-conversation-session') ?? undefined
+    if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent) }
+    return { active: !!doc.querySelector(WEB_STOP_BTN), sessionKey }
+  }
+  const pet = createOtterPet(doc, PET_ANCHORS, host => api.dom.mount(host, 'append'), COMPOSER, { detectActivity: detectWebActivity })
   let active = true, queued = false, ready = false, retryMedia = false
   let frameDark: boolean | null = null
   let config: ThemeConfig | undefined, body = doc.body
   let hostScheme: Scheme = body?.hasAttribute(DARK_ATTR) ? 'dark' : 'light'
   let mount: ReturnType<WebApi['dom']['mount']>, backdrop: Backdrop | undefined
+  let cachedBase: { body: HTMLElement | null; scheme: Scheme; value: string } | undefined
   const scheme = (): Scheme => hostScheme
-  const baseColor = () => win.getComputedStyle(body).getPropertyValue(scheme() === 'dark' ?
-    '--dsw-static-neutral-bluish-950' : '--dsw-static-neutral-bluish-00').trim() || nativeCanvas(scheme())
+  const baseColor = () => {
+    const s = scheme()
+    if (cachedBase && cachedBase.body === body && cachedBase.scheme === s) return cachedBase.value
+    const value = (body ? win.getComputedStyle(body).getPropertyValue(s === 'dark' ?
+      '--dsw-static-neutral-bluish-950' : '--dsw-static-neutral-bluish-00').trim() : '') || nativeCanvas(s)
+    cachedBase = { body, scheme: s, value }
+    return value
+  }
   function applyMarks() {
     if (!active || api.signal.aborted || !body) return
     const host = scheme()
@@ -83,8 +99,15 @@ export function activate(api: WebApi): Dispose {
     if (previewChanged) refresh()
   })
   const rootObserver = new MutationObserver(records => {
-    if (records.some(record => record.attributeName === WINDOWS_TITLEBAR ||
-      (record.attributeName === THEME_SOURCE && !chrome.ownsThemeSource(doc.documentElement.getAttribute(THEME_SOURCE))))) {
+    const source = doc.documentElement.getAttribute(THEME_SOURCE)
+    if (records.some(record => record.attributeName === THEME_SOURCE) && !chrome.ownsThemeSource(source)) {
+      // ThemePresenter writes the root before body; capture Host intent before reapplying our sentinel.
+      if (source === 'system' || source === 'light' || source === 'dark') {
+        hostScheme = source === 'system' ? (win.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : source
+        chrome.noteHostDark(hostScheme)
+      }
+      refresh()
+    } else if (records.some(record => record.attributeName === WINDOWS_TITLEBAR)) {
       applyMarks()
     }
   })
@@ -117,6 +140,21 @@ export function activate(api: WebApi): Dispose {
     pet.sync(!forced.matches)
     applyMarks()
   }
+  const hasRelevantNode = (nodes: NodeList, selector: string) => {
+    for (const node of nodes) {
+      if (node.nodeType !== 1) continue
+      const el = node as Element
+      if (SKIP_SCAN_TAGS.has(el.tagName)) continue
+      if (el.matches(selector) || el.querySelector(selector)) return true
+    }
+    return false
+  }
+  const hasAnyElement = (nodes: NodeList) => {
+    for (const node of nodes) {
+      if (node.nodeType === 1 && !SKIP_SCAN_TAGS.has((node as Element).tagName)) return true
+    }
+    return false
+  }
   const structure = new MutationObserver(records => {
     const appHealthy = doc.body === body && !!mount?.container.isConnected && !!mount.container.parentElement?.matches(APP)
     if (appHealthy) {
@@ -124,39 +162,27 @@ export function activate(api: WebApi): Dispose {
       if (!sawDockOrComposer) {
         if (!pet.isHealthy()) {
           for (const record of records) {
-            for (const list of [record.addedNodes, record.removedNodes]) {
-              for (const node of list) {
-                if (node.nodeType !== 1) continue
-                const el = node as Element
-                if (el.matches(PET_WATCH) || el.querySelector(PET_WATCH)) { sawDockOrComposer = true; break }
-              }
-              if (sawDockOrComposer) break
+            if (hasRelevantNode(record.addedNodes, PET_WATCH) || hasRelevantNode(record.removedNodes, PET_WATCH)) {
+              sawDockOrComposer = true; break
             }
-            if (sawDockOrComposer) break
           }
         } else {
           for (const record of records) {
-            if (record.target.nodeType === 1 && (record.target as Element).closest(COMPOSER_SEAT)) {
-              for (const list of [record.addedNodes, record.removedNodes]) {
-                for (const node of list) {
-                  if (node.nodeType !== 1) continue
-                  const el = node as Element
-                  if (el.matches(PET_WATCH) || el.querySelector(PET_WATCH)) { sawDockOrComposer = true; break }
-                }
-                if (sawDockOrComposer) break
+            if (!hasAnyElement(record.addedNodes) && !hasAnyElement(record.removedNodes)) continue
+            if (hasRelevantNode(record.addedNodes, ACTIVITY_WATCH) || hasRelevantNode(record.removedNodes, ACTIVITY_WATCH)) {
+              sawDockOrComposer = true; break
+            }
+            if (record.target.nodeType === 1 && !SKIP_SCAN_TAGS.has((record.target as Element).tagName) &&
+              (record.target as Element).closest(COMPOSER_SEAT)) {
+              if (hasRelevantNode(record.addedNodes, PET_WATCH) || hasRelevantNode(record.removedNodes, PET_WATCH)) {
+                sawDockOrComposer = true; break
               }
             }
-            if (sawDockOrComposer) break
           }
         }
       }
       if (!sawDockOrComposer) return
-    } else if (doc.body === body && !mount && !records.some(record => {
-      for (const node of record.addedNodes) {
-        if (node instanceof Element && (node.matches(APP) || node.querySelector(APP))) return true
-      }
-      return false
-    })) return
+    } else if (doc.body === body && !mount && !records.some(record => hasRelevantNode(record.addedNodes, APP))) return
     if (queued) return
     queued = true
     queueMicrotask(() => { queued = false; refresh() })

@@ -41,6 +41,28 @@ Desktop 在独立 OS 测试账户或 VM 中启动。Web 使用新 Chrome 用户�
 
 可以在 Elements 查 `.tb-desktop-layer`、`.tb-web-layer`、`[data-cx-web-ext-mount="theme-background"]`。从实际绘制节点读取 `backgroundColor`、`backdropFilter`、`webkitTextStrokeWidth` 和 `fontFamily`。只读核对临时 Host 的 `settings.json`，分别观测关闭管理页、热禁用和卸载。切换语言时保留焦点，头像、窗口菜单和其他插件的交互维持正常。
 
+## CodexHost 0.29.0 兼容修复 + 方案 B UI 重设计 + 性能瘦身与挂件升级（v1.1.5）
+
+基线为 `86601b7`（`v1.1.4`），依次合入并验证以下改动并升级至 `v1.1.5`：
+1. **0.29.0 P1/P2 兼容修复**：阻断 `system` 主题源下的 Tauri `window_set_theme` 回环；接入 `__codexhostWindowHidden` / `data-codexhost-window-hidden` / `codexhost:window-hidden-change` 隐藏窗口休眠门控；对齐 CH Web 离屏 `[data-chat-near-viewport]` `backdrop-filter` 裁剪；适配 0.29.0 CH Web/Desktop 插件中心与详情弹窗；处理侧栏底部空装饰渐变、徽标外环、AppFrame 接缝圆角、原生 `<select> option` 实色、拖选水獭穿透与 `composer-dock` 挂载类型。Web 新规则不依赖 CSS Modules 哈希类名，也未新增根级 `:has()`。
+2. **方案 B UI/UX 改进**：内置方案侧边栏底板抬升至可读半透区间（`40%/45%/50%/45%`），`default` 主色由荧光绿换为柔樱粉 `#e594b8`，侧栏/顶栏未选中图标恢复中性色；管理页默认落点调整为 `profiles`，去除双左侧栏与冗余渐变徽标改为 48px 横向二级 Tab 栏 + 原生 `createElementNS` SVG 图标；拉开 `.tb-primary` 与选中态权重并修复暗色卡片阴影；移除预设卡缩略图 `backdrop-filter` 并实现全宽自定义方案空态；为「界面」「配色」与自定义方案弹窗补齐渐进式披露与 4px/8px 步进节奏。
+3. **第二阶段性能瘦身与挂件升级**：零模糊非平铺静态壁纸直走原生 `<img>`（零额外渲染 `<canvas>` 与双倍纹理开销）；内置方案与新建草稿 `blurs.settings` 归零以消除宿主设置遮罩双全屏模糊；`.tb-web-layer` / `.tb-desktop-layer` 与 `.tb-otter-pet` 独立 GPU 合成层并移除水獭 SVG `drop-shadow` 与阴影 `blur` 滤镜；`baseColor()` 缓存与 `MutationObserver` 流式文本快路径；动态壁纸保留原生 `2048px` 上限不做额外降采样、升级为时间步长一致的 **60fps** 平滑渲染，并仅通过无损算法瘦身降低负载；水獭挂件新增 `working` / `celebrate` / `curious` 状态与左侧冒泡思考计时横幅，横幅核心微组件按 `minimal-product-ui` 核验源（`DavidHDev/react-bits@e12c22192ac7b4b452c5e2feb9b586d74765d696` `Micro/LatticeLoader` 与 `Micro/ThoughtLine`）零依赖原生移植，支持 3×3 像素轨道→像素对勾原位变形、`100deg` 扫光叠层文案、十分之一秒等宽计时（`<60s: 0.0s` / `<1h: 1m 23.4s` / `>=1h: 1h 02m`）、CH Web `[data-chat-running]` 与 Desktop 停止态检测、宿主时长向前对账及跨锚点/隐藏窗口保留计时。
+
+自动检查环境为 Windows、Node 24.22.1、pnpm 10.32.1（Corepack）、Python 3.12.7。`typecheck`、`test`（**88/88** 通过）、`manifest`（指定独立参考目录真实 Host Zod schema）、`build`、`verify`、`python scripts/pack.py`、双项残留扫描（均为 0 命中）及 `git diff --check` 全量通过。
+
+| 变更域 / 实测关联 | 自动断言及后续隔离实测判据 |
+| --- | --- |
+| P1-1 / M10、M13 | `system` 下强深/强浅不写主题源，body 覆盖生效；观察器有限轮次收敛，恢复原生和 dispose 清理，显式 light/dark 恢复宿主原值。原生实测须确认标题栏颜色、OS 明暗切换与无闪烁。 |
+| P1-2 / M03、M05、M10 | 文档仍 visible 时分别测试窗口 flag/HTML 属性：Canvas/WebGL、原生/合成视频暂停，水獭标记和计时器暂停，5 秒轮询停止，30 秒轮换/昼夜检查跳过；显示后恢复，dispose/abort 无残留监听。原生实测须覆盖最小化、托盘、恢复及 Page 定时提示。 |
+| P2-1 / M05、M13 | 代码、Diff、变更及展开思考块离屏规则的作用域、特异性与源顺序；无高优先级模糊开启规则抵消 Host 隐藏暂停。实测须滚动长会话观察 computed backdrop-filter，显示/隐藏时检查模糊与动画。 |
+| P2-2 / M02、M06、M13 | 稳定主面板/插件/详情锚点、独立设置弹窗作用域、Desktop 卡片与输入底板；亮暗下 0/5/50/100% 卡片透明度的详情外壳对比度。实测须覆盖插件中心吸顶栏、Featured/列表、详情和设置，及壁纸关闭/预览、forced colors。 |
+| P2-3 & UI B / M02、M13 | 列表装饰渐变、徽标外环、未激活图标中性态、AppFrame 接缝、原生 option 实色、拖选水獭穿透；管理页默认 `profiles` 横向顶栏、8 宿主令牌、零缩略图 blur、全宽空态与渐进披露。已通过无头 Chrome 隔离页核验暗/亮/430px Shadow DOM/3 步弹窗/4 套壁纸侧栏实图（0 报错、0 横向溢出）。 |
+| 性能与挂件 / M05、M13 | 零模糊静态预设 0 渲染画布、动态壁纸保留 `2048px` 上限且时间步长 60fps、内置 `blurs.settings === 0`、图层与水獭 `translateZ(0)` 去滤镜；水獭执行态冒泡计时横幅采用 `LatticeLoader` + `ThoughtLine` 原生移植，单测覆盖 3×3 轨道/对勾点阵、十分之一秒与低动效 1s 步进、单调递增计时、跨锚点/隐藏窗口暂停恢复、完成庆祝与切换会话清理，已通过无头 Chrome 暗/亮执行态、亮色完成态与 390px 窄卡四场景验图。原生实测须在独立桌面壳确认静态/动态帧率与真实任务起停同步。 |
+
+八个核心文件大小（B）：`manifest.json` 7639、`LICENSE` 1095、`page.mjs` 154354、`page.css` 36850、`desktop.js` 65868、`desktop.css` 90819、`web.mjs` 61110、`web.css` 116794。dist/ZIP 均为 16 个文件；ZIP 为 `release/theme-background-1.1.5.zip`，**1,369,793 B**，SHA-256 为 `d79ec5e49eae9cdc8b35aac67bffea8025e805efe4a9fbd4f59a8e1c931d82ad`。生成物不提交。
+
+管理页 UI 已通过隔离的无头 Chrome 真实渲染与 9 场景截屏核验；按约定未启停用户本机 CodexHost / Desktop 进程，M01–M13 的完整宿主集成与 Tauri GPU/窗口实测仍需在隔离宿主环境中复核，`assets/preview-settings.webp` 待实机发版时重截。
+
 ## 1.0.0 实测（2026-11-25，CodexHost 0.26.0 / 0.26.1）
 
 Windows 上使用已安装的 CH Web 0.26.x、无头 Chrome 158.0.8127.38、独立 Host 数据、浏览器上下文、会话库和工作区。仅启用了 `theme-background`。Node 24.22.1、pnpm 10.32.1、Python 3.12.7 下通过 48 项测试（含极限强调色染底对比度校验）。独立构建的官方 v0.26.0 清单校验及两项残留扫描通过。最终 ZIP（含 `icon.png` 与 3 张 WebP 预览图）为 **261,604 B**，SHA-256 为 `0eca32b95a441d2ae751ce5acad250ece5918761630fdd239a9ee6b265907c63`。

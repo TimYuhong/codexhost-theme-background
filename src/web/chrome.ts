@@ -115,9 +115,12 @@ export function createWindowChrome(doc: Document) {
       restoreDarkAttr(hostScheme)
     }
 
-    const shouldOverrideSource = allowThemeSource && effective !== hostScheme
+    const currentSource = root.getAttribute(THEME_SOURCE)
+    // Native shells feed explicit sources back into matchMedia; keep Host system mode intact.
+    const shouldOverrideSource = allowThemeSource && effective !== hostScheme &&
+      currentSource !== 'system' && savedThemeSource !== 'system'
     if (shouldOverrideSource) {
-      const current = root.getAttribute(THEME_SOURCE)
+      const current = currentSource
       if (appliedThemeSource === undefined || hostScheme !== savedHostScheme || current !== appliedThemeSource) {
         savedThemeSource = current
         savedHostScheme = hostScheme

@@ -2,6 +2,7 @@ import { clamp, PRESET_ASSET_PATH } from '../shared/config.ts'
 import type { Placement, ThemeConfig } from '../shared/config.ts'
 import { pixelsDark } from '../shared/palette.ts'
 import { loadVideoFrame, prepareVideo, releaseVideo } from '../shared/video.ts'
+import { isDocumentHidden, watchVisibility } from '../shared/visibility.ts'
 import { canvasGenerator, fallbackGradient, shaderGenerator } from './generators.ts'
 import type { GeneratorSource } from './generators.ts'
 
@@ -331,7 +332,7 @@ export function createBackdrop(container: HTMLElement, signal: AbortSignal,
       draw(width, height, pad, frame)
     }
   }
-  const drawable = () => active && container.isConnected && visible && width > 0 && height > 0 && doc.visibilityState !== 'hidden' && !!config?.opacity
+  const drawable = () => active && container.isConnected && visible && width > 0 && height > 0 && !isDocumentHidden(doc) && !!config?.opacity
   function copyFrame(limit: number, base?: string) {
     if (!node || !config) return undefined
     const frame = doc.createElement('canvas')
@@ -387,7 +388,12 @@ export function createBackdrop(container: HTMLElement, signal: AbortSignal,
   function tick(now: number) {
     raf = undefined
     if (!playing() || !animated) return
-    if (now - lastFrame >= 1000 / 30) { lastFrame = now; frame++; draw() }
+    const dt = now - lastFrame
+    if (dt >= 1000 / 60) {
+      frame += Number.isFinite(dt) ? Math.min(2, dt / (1000 / 30)) : 1
+      lastFrame = now
+      draw()
+    }
     schedule()
   }
   function schedule() {
@@ -406,7 +412,7 @@ export function createBackdrop(container: HTMLElement, signal: AbortSignal,
       if ((!width || !height) && node) { needsDraw = true; report({ state: 'loading' }) }
       return
     }
-    const useNativeImage = animatedImage && playing() && targetPlacement().mode !== 'tile'
+    const useNativeImage = targetPlacement().mode !== 'tile' && (animatedImage ? playing() : !config.blur)
     if (image && node && !!nativeImage !== useNativeImage) releaseGraphics()
     if (!node && reported?.state !== 'unavailable') {
       const { source } = config
@@ -456,13 +462,14 @@ export function createBackdrop(container: HTMLElement, signal: AbortSignal,
     request.height = height
     try { request.frame = snapshot() } catch { /* Page can try a scoped preview. */ }
   }
+  const offVisibility = watchVisibility(doc, refresh, signal)
   function dispose() {
     if (!active) return
     report({ state: 'idle' })
     active = false
     observer.disconnect()
     motion.removeEventListener('change', motionChanged)
-    doc.removeEventListener('visibilitychange', refresh)
+    offVisibility()
     if (baseColor) container.removeEventListener(FRAME_EVENT, sampleRequest)
     signal.removeEventListener('abort', dispose)
     reset()
@@ -471,7 +478,6 @@ export function createBackdrop(container: HTMLElement, signal: AbortSignal,
   if (active) {
     observer.observe(container)
     motion.addEventListener('change', motionChanged)
-    doc.addEventListener('visibilitychange', refresh)
     if (baseColor) container.addEventListener(FRAME_EVENT, sampleRequest)
     signal.addEventListener('abort', dispose, { once: true })
   }

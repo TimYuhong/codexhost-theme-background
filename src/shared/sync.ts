@@ -1,5 +1,6 @@
 import type { Dispose, StorageApi } from '../host-api.ts'
 import { MAX_SETTINGS, normalizeConfig, record, UUID4 } from './config.ts'
+import { isDocumentHidden, watchVisibility } from './visibility.ts'
 import type { ConfigRead, ThemeConfig } from './config.ts'
 
 export const CHANNEL = 'codexhost.theme-background.v1'
@@ -94,7 +95,7 @@ export function readSettings<T>(storage: ReadStorage<T>, adopt: (theme: ConfigRe
 export function watchFocus(doc: Document, refresh: (periodic: boolean) => void, poll = false) {
   const win = doc.defaultView!
   let timer: number | undefined
-  const visible = () => doc.visibilityState === 'visible'
+  const visible = () => !isDocumentHidden(doc)
   function focus() { if (visible()) refresh(false) }
   function visibility() {
     win.clearInterval(timer)
@@ -107,12 +108,12 @@ export function watchFocus(doc: Document, refresh: (periodic: boolean) => void, 
     if (poll && visible()) timer = win.setInterval(() => { if (visible()) refresh(true) }, 5000)
   }
   win.addEventListener('focus', focus)
-  doc.addEventListener('visibilitychange', visibility)
+  const offVisibility = watchVisibility(doc, visibility)
   startTimer()
   return () => {
     win.clearInterval(timer)
     win.removeEventListener('focus', focus)
-    doc.removeEventListener('visibilitychange', visibility)
+    offVisibility()
   }
 }
 

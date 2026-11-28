@@ -7,6 +7,7 @@ import { extractWallpaperColor, FONT_STACKS, hexToRgb, hslToHsv, hslToRgb, hsvTo
 import { uuid } from '../shared/sync.ts'
 import { loadVideoFrame, prepareVideo, releaseVideo } from '../shared/video.ts'
 import type { Key } from './i18n.ts'
+import { createIcon } from './icons.ts'
 import { preserveFocus } from './ui.ts'
 import type { Ui } from './ui.ts'
 
@@ -32,7 +33,18 @@ const FONT_LABELS: Record<FontPreset, Key> = {
   tech: 'fontTech',
 }
 
-const EDITOR_SWATCHES = ['#6888d8', '#3da58a', '#e5a952', '#e07a6b', '#b5567c', '#8b73dc', '#4b9cd3', '#c87e42', '#709c5a', '#7c8594'] as const
+const EDITOR_SWATCHES = ['#e594b8', '#6888d8', '#3da58a', '#e5a952', '#e07a6b', '#b5567c', '#8b73dc', '#4b9cd3', '#c87e42', '#709c5a'] as const
+const EDITOR_STEPS = [
+  { id: 'wallpaper', key: 'editorStepWallpaper' },
+  { id: 'style', key: 'editorStepStyle' },
+  { id: 'surfaces', key: 'editorStepSurfaces' },
+] as const
+type EditorStep = typeof EDITOR_STEPS[number]['id']
+const EDITOR_OPACITY_PRESETS: readonly { id: 'airy' | 'balanced' | 'solid'; key: Key; values: ThemeConfig['opacities'] }[] = [
+  { id: 'airy', key: 'opacityAiry', values: { bg: 25, sidebar: 40, card: 60, input: 80, settings: 90 } },
+  { id: 'balanced', key: 'opacityBalanced', values: { bg: 50, sidebar: 60, card: 75, input: 85, settings: 90 } },
+  { id: 'solid', key: 'opacitySolid', values: { bg: 90, sidebar: 95, card: 95, input: 95, settings: 100 } },
+]
 const MEDIA_ERRORS: Record<string, Key> = {
   SizeError: 'sizeError',
   MimeError: 'mimeError',
@@ -64,27 +76,27 @@ const formatBytes = (n: number) => n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1
 
 export const builtIn: readonly BuiltinTheme[] = [
   {
-    name: 'default', description: 'defaultDesc', accent: '#00ef07', schemeOverride: 'dark',
-    opacities: { bg: 25, sidebar: 0, card: 50, input: 85, settings: 90 },
-    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 18 },
+    name: 'default', description: 'defaultDesc', accent: '#e594b8', schemeOverride: 'dark',
+    opacities: { bg: 25, sidebar: 40, card: 50, input: 85, settings: 90 },
+    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 0 },
     opacity: 100, font: 'modern',
   },
   {
     name: 'forest', description: 'forestDesc', accent: '#e5a952', schemeOverride: 'dark',
-    opacities: { bg: 25, sidebar: 0, card: 70, input: 85, settings: 90 },
-    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 18 },
+    opacities: { bg: 25, sidebar: 45, card: 70, input: 85, settings: 90 },
+    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 0 },
     opacity: 100, font: 'modern',
   },
   {
     name: 'minimal', description: 'minimalDesc', accent: '#a85d26', schemeOverride: 'light',
-    opacities: { bg: 35, sidebar: 15, card: 75, input: 85, settings: 90 },
-    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 18 },
+    opacities: { bg: 35, sidebar: 50, card: 75, input: 85, settings: 90 },
+    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 0 },
     opacity: 100, font: 'editorial',
   },
   {
     name: 'glass', description: 'glassDesc', accent: '#9e4260', schemeOverride: 'light',
-    opacities: { bg: 30, sidebar: 15, card: 70, input: 80, settings: 90 },
-    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 18 },
+    opacities: { bg: 30, sidebar: 45, card: 70, input: 80, settings: 90 },
+    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 0 },
     opacity: 100, font: 'clean',
   },
 ] as const
@@ -115,8 +127,8 @@ export function blankCustomDraft(): CustomProfileDraft {
     appearance: readAppearance({
       accent: null,
       schemeOverride: 'auto',
-      opacities: { bg: 25, sidebar: 0, card: 70, input: 85, settings: 90 },
-      blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 18 },
+      opacities: { bg: 25, sidebar: 45, card: 70, input: 85, settings: 90 },
+      blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 0 },
       opacity: 100,
       blur: 0,
     }),
@@ -242,14 +254,7 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
     const photo = make('img', swatch, 'tb-preset-img')
     photo.alt = ''
     photo.hidden = true
-    photo.loading = 'lazy'
     photo.decoding = 'async'
-    const mini = make('div', swatch, 'tb-preset-mini')
-    mini.setAttribute('aria-hidden', 'true')
-    make('span', mini, 'tb-mini-side')
-    const miniMain = make('div', mini, 'tb-mini-main')
-    make('span', miniMain, 'tb-mini-bar')
-    make('span', miniMain, 'tb-mini-line')
     const badge = text(make('span', swatch, 'tb-preset-badge'), preset.schemeOverride)
     badge.dataset.tbScheme = preset.schemeOverride
     const head = make('div', tile, 'tb-preset-head')
@@ -259,7 +264,7 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
     text(make('span', meta, 'tb-preset-tag'), 'preset')
     const fontChip = text(make('span', meta, 'tb-preset-tag tb-preset-font'), FONT_LABELS[preset.font])
     fontChip.style.fontFamily = FONT_STACKS[preset.font]
-    text(make('small', tile), preset.description)
+    text(make('small', tile, 'tb-preset-desc'), preset.description)
     const use = button(tile, 'apply', async () => {
       edit(presetPatch(preset, current().font))
       if (await commit()) toast('presetApplied')
@@ -292,6 +297,7 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
   })
   saveCurrentBtn.dataset.tbSaveCurrentProfile = ''
   const createBtn = button(customHeaderActions, 'newProfile', () => void openEditor(blankCustomDraft()), 'tb-primary')
+  createBtn.dataset.tbAddProfile = ''
   const list = make('div', profiles, 'tb-presets tb-custom-presets')
 
   // ── 3. Schedule & Config Import/Export ──────────────────────────────────────
@@ -571,33 +577,77 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
 
     const accepted = await ui.dialog(existingId ? 'editProfileTitle' : 'createProfileTitle', (dialog, finish) => {
       dialog.classList.add('tb-editor-dialog')
-      const body = make('div', dialog, 'tb-editor-body')
+      const top = make('div', dialog, 'tb-editor-top')
 
-      // ── Live preview banner ────────────────────────────────────────────────
-      const preview = make('div', body, 'tb-preset-art tb-editor-preview')
+      // ── Pinned live preview banner ─────────────────────────────────────────
+      const preview = make('div', top, 'tb-preset-art tb-editor-preview')
       const previewImg = make('img', preview, 'tb-preset-img')
       previewImg.alt = ''; previewImg.hidden = true
       const previewVideo = make('video', preview, 'tb-preset-img')
       previewVideo.hidden = true; previewVideo.muted = previewVideo.defaultMuted = true; previewVideo.playsInline = true; previewVideo.loop = true
-      const mini = make('div', preview, 'tb-preset-mini')
-      mini.setAttribute('aria-hidden', 'true')
-      make('span', mini, 'tb-mini-side')
-      const miniMain = make('div', mini, 'tb-mini-main')
-      make('span', miniMain, 'tb-mini-bar')
-      const miniLine = make('span', miniMain, 'tb-mini-line')
       const previewBadge = make('span', preview, 'tb-preset-badge')
       const previewTitle = make('span', preview, 'tb-editor-preview-name')
+      const previewChip = make('span', preview, 'tb-editor-preview-chip')
+      make('span', previewChip, 'tb-preset-dot').setAttribute('aria-hidden', 'true')
+      const previewChipText = make('span', previewChip)
 
-      // ── Theme Name ─────────────────────────────────────────────────────────
-      const nameInput = input(body, 'profileName', 'text')
+      // ── Pinned theme name ──────────────────────────────────────────────────
+      const nameInput = input(top, 'profileName', 'text')
       nameInput.maxLength = MAX_PROFILE_NAME
       nameInput.value = draft.name
       nameInput.placeholder = ui.t('profileNamePlaceholder')
-      const nameError = make('p', body, 'tb-error')
+      const nameError = make('p', top, 'tb-error')
       nameError.setAttribute('role', 'alert')
 
-      // ── Section 1: Independent Custom Wallpaper & Media Import ─────────────
-      const bgSection = make('div', body, 'tb-editor-section')
+      // ── 3-Step Dialog Tabs ─────────────────────────────────────────────────
+      let editorStep: EditorStep = 'wallpaper'
+      const stepBar = make('div', top, 'tb-editor-tabs')
+      stepBar.setAttribute('role', 'tablist')
+      stepBar.setAttribute('aria-orientation', 'horizontal')
+      label(stepBar, 'editorSteps')
+      const body = make('div', dialog, 'tb-editor-body')
+      const makeStepPanel = (id: EditorStep) => {
+        const node = make('div', body, 'tb-editor-step-panel')
+        node.id = `${ui.prefix}-editor-${id}`
+        node.setAttribute('role', 'tabpanel')
+        node.setAttribute('aria-labelledby', `${node.id}-tab`)
+        node.dataset.tbEditorPanel = id
+        return node
+      }
+      const stepPanels: Record<EditorStep, HTMLElement> = {
+        wallpaper: makeStepPanel('wallpaper'),
+        style: makeStepPanel('style'),
+        surfaces: makeStepPanel('surfaces'),
+      }
+      const stepButtons = EDITOR_STEPS.map(({ id, key }, index) => {
+        const btn = button(stepBar, key, () => switchStep(id))
+        btn.id = `${stepPanels[id].id}-tab`
+        btn.setAttribute('role', 'tab')
+        btn.setAttribute('aria-controls', stepPanels[id].id)
+        btn.dataset.tbEditorTab = id
+        btn.addEventListener('keydown', event => {
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? EDITOR_STEPS.length - 1 :
+            event.key === 'ArrowRight' ? (index + 1) % EDITOR_STEPS.length :
+              event.key === 'ArrowLeft' ? (index + EDITOR_STEPS.length - 1) % EDITOR_STEPS.length : -1
+          if (next < 0) return
+          event.preventDefault()
+          switchStep(EDITOR_STEPS[next].id)
+          stepButtons[next].btn.focus()
+        })
+        return { id, btn }
+      })
+      function switchStep(next: EditorStep) {
+        editorStep = next
+        for (const item of stepButtons) {
+          const active = item.id === editorStep
+          item.btn.setAttribute('aria-selected', String(active))
+          item.btn.tabIndex = active ? 0 : -1
+          stepPanels[item.id].hidden = !active
+        }
+      }
+
+      // ── Step 1: Independent Custom Wallpaper & Media Import ────────────────
+      const bgSection = make('div', stepPanels.wallpaper, 'tb-editor-section')
       text(make('h4', bgSection), 'editorBackdrop')
       const bgTabGroup = make('div', bgSection, 'tb-segments')
       bgTabGroup.setAttribute('role', 'group')
@@ -864,8 +914,8 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
       const wpOpacity = makeNumberField(wpControls, 'opacity', 0, 100, 5, v => { draft.appearance.opacity = v; syncEditor() })
       const wpBlur = makeNumberField(wpControls, 'blur', 0, 60, 1, v => { draft.appearance.blur = v; syncEditor() })
 
-      // ── Section 2: Full Independent Color & Scheme Studio ──────────────────
-      const colorSection = make('div', body, 'tb-editor-section')
+      // ── Step 2: Full Independent Color & Scheme Studio ─────────────────────
+      const colorSection = make('div', stepPanels.style, 'tb-editor-section')
       text(make('h4', colorSection), 'scheme')
       const schemeGroup = make('div', colorSection, 'tb-segments')
       schemeGroup.setAttribute('role', 'group')
@@ -1026,8 +1076,8 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
         }
       })
 
-      // ── Section 3: Typography (Built-in styles OR Upload Local Font) ───────
-      const fontSection = make('div', body, 'tb-editor-section')
+      // ── Step 2b: Typography (Built-in styles OR Upload Local Font) ─────────
+      const fontSection = make('div', stepPanels.style, 'tb-editor-section')
       text(make('h4', fontSection), 'font')
       const fontGrid = make('div', fontSection, 'tb-font-presets')
       const fontButtons = FONT_PRESETS.map(preset => {
@@ -1088,8 +1138,21 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
         }
       }
 
-      // ── Section 4: Five Surfaces (Opacity & Frost Blur) ────────────────────
-      const surfaceSection = make('div', body, 'tb-editor-section')
+      // ── Step 3: Five Surfaces (Quick Presets, Opacity & Frost Blur) ────────
+      const surfaceSection = make('div', stepPanels.surfaces, 'tb-editor-section')
+      const editorQuickRow = make('div', surfaceSection, 'tb-editor-layout-row')
+      text(make('span', editorQuickRow, 'tb-hint'), 'opacityPresets')
+      const editorQuickGroup = make('div', editorQuickRow, 'tb-segments')
+      editorQuickGroup.setAttribute('role', 'group')
+      label(editorQuickGroup, 'opacityPresets')
+      const editorOpacityButtons = EDITOR_OPACITY_PRESETS.map(preset => {
+        const btn = button(editorQuickGroup, preset.key, () => {
+          draft.appearance.opacities = { ...preset.values }
+          syncEditor()
+        })
+        btn.dataset.tbEditorOpacityPreset = preset.id
+        return { preset, btn }
+      })
       text(make('h4', surfaceSection), 'interface')
       const surfaceGrid = make('div', surfaceSection, 'tb-editor-surfaces')
       const surfaceControls = SURFACES.map(part => {
@@ -1163,7 +1226,7 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
         previewTitle.textContent = nameInput.value.trim() || ui.t('profileNamePlaceholder')
         const activeFont: FontPreset = draft.font.enabled ? 'system' : (draft.font.preset ?? 'system')
         previewTitle.style.fontFamily = activeFont === 'system' ? '' : FONT_STACKS[activeFont]
-        miniLine.style.opacity = String(0.35 + (draft.appearance.opacities.card / 100) * 0.65)
+        previewChipText.textContent = `${ui.t('sidebar')} ${draft.appearance.opacities.sidebar}% · ${ui.t('card')} ${draft.appearance.opacities.card}%`
 
         const place = draft.source.kind === 'local-video' ? draft.videoPlacement : draft.placement
         const mediaOpacity = String(draft.appearance.opacity / 100)
@@ -1238,6 +1301,10 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
         }
 
         // Five surfaces
+        for (const item of editorOpacityButtons) {
+          const matched = SURFACES.every(part => draft.appearance.opacities[part] === item.preset.values[part])
+          item.btn.setAttribute('aria-pressed', String(matched))
+        }
         for (const item of surfaceControls) {
           item.op.set(draft.appearance.opacities[item.part])
           item.bl.set(draft.appearance.blurs[item.part])
@@ -1245,6 +1312,7 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
         syncBusy()
       }
 
+      switchStep('wallpaper')
       paintWheel()
       syncEditor()
       if (bgTab === 'local') void refreshLocalImages()
@@ -1276,87 +1344,95 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
     void commit()
   }
 
+  let emptySaveBtn: HTMLButtonElement | undefined
+  let emptyCreateBtn: HTMLButtonElement | undefined
+
   function renderList(config: ThemeConfig) {
     cardThumbs?.abort()
     const thumbLife = (cardThumbs = new AbortController()).signal
+    emptySaveBtn = undefined
+    emptyCreateBtn = undefined
     preserveFocus(list, () => {
       list.replaceChildren()
-      for (const profile of config.profiles) {
-        const scheme = profile.appearance.schemeOverride
-        const accent = profile.appearance.accent
-        const source = profile.source ?? config.source
-        const font = profile.font ?? config.font
-        const tile = make('div', list, 'tb-preset tb-custom-card')
-        tile.dataset.tbProfile = profile.id
-        tile.dataset.tbScheme = scheme === 'light' ? 'light' : 'dark'
-        if (accent) tile.style.setProperty('--tb-preset-accent', accent)
-        tile.style.setProperty('--tb-preset-base', previewBaseColor(source, scheme))
-
-        const swatch = make('div', tile, 'tb-preset-art')
-        const photo = make('img', swatch, 'tb-preset-img')
-        photo.alt = ''; photo.hidden = true; photo.decoding = 'async'
-        attachThumb(photo, null, swatch, source, thumbLife)
-        const mini = make('div', swatch, 'tb-preset-mini')
-        mini.setAttribute('aria-hidden', 'true')
-        make('span', mini, 'tb-mini-side')
-        const miniMain = make('div', mini, 'tb-mini-main')
-        make('span', miniMain, 'tb-mini-bar')
-        make('span', miniMain, 'tb-mini-line')
-        const badge = text(make('span', swatch, 'tb-preset-badge'), scheme)
-        badge.dataset.tbScheme = scheme === 'light' ? 'light' : 'dark'
-
-        const head = make('div', tile, 'tb-preset-head')
-        make('span', head, 'tb-preset-dot').setAttribute('aria-hidden', 'true')
-        const titleNode = make('strong', head)
-        titleNode.textContent = profile.name
-
-        const meta = make('div', tile, 'tb-preset-tags')
-        text(make('span', meta, 'tb-preset-tag'), sourceLabelKey(source))
-        const fKey = fontLabelKey(font)
-        const fontChip = text(make('span', meta, 'tb-preset-tag tb-preset-font'), fKey)
-        if (!font.enabled && font.preset) fontChip.style.fontFamily = FONT_STACKS[font.preset]
-
-        const op = profile.appearance.opacities
-        const summary = make('small', tile)
-        summary.dataset.tbSummary = `${op.bg}/${op.sidebar}/${op.card}`
-        summary.textContent = `${ui.t('bg')} ${op.bg}% · ${ui.t('sidebar')} ${op.sidebar}% · ${ui.t('card')} ${op.card}%`
-
-        const primaryRow = make('div', tile, 'tb-preset-foot')
-        const applyBtn = button(primaryRow, 'apply', async () => {
-          edit({ ...profileOverrides(profile), activeProfile: profile.id, respectReducedTransparency: false })
-          if (await commit()) toast('presetApplied')
+      if (!config.profiles.length) {
+        const empty = make('div', list, 'tb-empty-profiles')
+        empty.dataset.tbEmptyProfiles = ''
+        const lead = make('div', empty, 'tb-empty-lead')
+        const iconWrap = make('span', lead, 'tb-empty-icon')
+        iconWrap.setAttribute('aria-hidden', 'true')
+        iconWrap.append(createIcon(ui.doc, 'sparkles', 20))
+        const copy = make('div', lead, 'tb-empty-copy')
+        text(make('strong', copy), 'emptyProfilesTitle')
+        text(make('p', copy, 'tb-hint'), 'emptyProfilesHint')
+        const emptyActions = make('div', empty, 'tb-actions tb-empty-actions')
+        emptySaveBtn = button(emptyActions, 'saveCurrentAsProfile', () => {
+          if (isLocked() || signal.aborted) return
+          void openEditor({ name: '', ...profileSnapshot(current()) })
         })
-        applyBtn.dataset.tbFocus = `${profile.id}-apply`
-        const editBtn = button(primaryRow, 'editProfile', () => {
-          const base = current()
-          void openEditor({
-            name: profile.name,
-            appearance: readAppearance(profile.appearance),
-            source: profile.source ? structuredClone(profile.source) : structuredClone(base.source),
-            placement: profile.placement ? structuredClone(profile.placement) : structuredClone(base.placement),
-            videoPlacement: profile.videoPlacement ? structuredClone(profile.videoPlacement) : structuredClone(base.videoPlacement),
-            font: profile.font ? structuredClone(profile.font) : structuredClone(base.font),
-          }, profile.id)
-        })
-        editBtn.dataset.tbFocus = `${profile.id}-edit`
-
-        const utilRow = make('div', tile, 'tb-custom-utils')
-        button(utilRow, 'copy', () => void duplicateProfile(profile)).dataset.tbFocus = `${profile.id}-copy`
-        button(utilRow, 'remove', () => void remove(profile)).dataset.tbFocus = `${profile.id}-remove`
-      }
-      if (config.profiles.length < MAX_PROFILES) {
-        const addCard = make('button', list, 'tb-preset tb-add-card')
-        addCard.type = 'button'
-        addCard.dataset.tbAddProfile = ''
-        const plus = make('span', addCard, 'tb-add-plus')
-        plus.textContent = '+'
-        plus.setAttribute('aria-hidden', 'true')
-        text(make('strong', addCard), 'createProfileCard')
-        text(make('small', addCard), 'createProfileCardHint')
-        addCard.addEventListener('click', () => {
+        emptySaveBtn.dataset.tbSaveCurrentProfile = ''
+        emptyCreateBtn = button(emptyActions, 'newProfile', () => {
           if (isLocked() || signal.aborted) return
           void openEditor(blankCustomDraft())
-        })
+        }, 'tb-primary')
+        emptyCreateBtn.dataset.tbAddProfile = ''
+      } else {
+        for (const profile of config.profiles) {
+          const scheme = profile.appearance.schemeOverride
+          const accent = profile.appearance.accent
+          const source = profile.source ?? config.source
+          const font = profile.font ?? config.font
+          const tile = make('div', list, 'tb-preset tb-custom-card')
+          tile.dataset.tbProfile = profile.id
+          tile.dataset.tbScheme = scheme === 'light' ? 'light' : 'dark'
+          if (accent) tile.style.setProperty('--tb-preset-accent', accent)
+          tile.style.setProperty('--tb-preset-base', previewBaseColor(source, scheme))
+
+          const swatch = make('div', tile, 'tb-preset-art')
+          const photo = make('img', swatch, 'tb-preset-img')
+          photo.alt = ''; photo.hidden = true; photo.decoding = 'async'
+          attachThumb(photo, null, swatch, source, thumbLife)
+          const badge = text(make('span', swatch, 'tb-preset-badge'), scheme)
+          badge.dataset.tbScheme = scheme === 'light' ? 'light' : 'dark'
+
+          const head = make('div', tile, 'tb-preset-head')
+          make('span', head, 'tb-preset-dot').setAttribute('aria-hidden', 'true')
+          const titleNode = make('strong', head)
+          titleNode.textContent = profile.name
+
+          const meta = make('div', tile, 'tb-preset-tags')
+          text(make('span', meta, 'tb-preset-tag'), sourceLabelKey(source))
+          const fKey = fontLabelKey(font)
+          const fontChip = text(make('span', meta, 'tb-preset-tag tb-preset-font'), fKey)
+          if (!font.enabled && font.preset) fontChip.style.fontFamily = FONT_STACKS[font.preset]
+
+          const op = profile.appearance.opacities
+          const summary = make('small', tile, 'tb-preset-desc')
+          summary.dataset.tbSummary = `${op.bg}/${op.sidebar}/${op.card}`
+          summary.textContent = `${ui.t('bg')} ${op.bg}% · ${ui.t('sidebar')} ${op.sidebar}% · ${ui.t('card')} ${op.card}%`
+
+          const primaryRow = make('div', tile, 'tb-preset-foot')
+          const applyBtn = button(primaryRow, 'apply', async () => {
+            edit({ ...profileOverrides(profile), activeProfile: profile.id, respectReducedTransparency: false })
+            if (await commit()) toast('presetApplied')
+          })
+          applyBtn.dataset.tbFocus = `${profile.id}-apply`
+          const editBtn = button(primaryRow, 'editProfile', () => {
+            const base = current()
+            void openEditor({
+              name: profile.name,
+              appearance: readAppearance(profile.appearance),
+              source: profile.source ? structuredClone(profile.source) : structuredClone(base.source),
+              placement: profile.placement ? structuredClone(profile.placement) : structuredClone(base.placement),
+              videoPlacement: profile.videoPlacement ? structuredClone(profile.videoPlacement) : structuredClone(base.videoPlacement),
+              font: profile.font ? structuredClone(profile.font) : structuredClone(base.font),
+            }, profile.id)
+          })
+          editBtn.dataset.tbFocus = `${profile.id}-edit`
+
+          const utilRow = make('div', tile, 'tb-custom-utils')
+          button(utilRow, 'copy', () => void duplicateProfile(profile)).dataset.tbFocus = `${profile.id}-copy`
+          button(utilRow, 'remove', () => void remove(profile)).dataset.tbFocus = `${profile.id}-remove`
+        }
       }
     })
     for (const select of [dayProfile, nightProfile]) {
@@ -1377,6 +1453,7 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
       const key = JSON.stringify(config.profiles)
       if (key !== listKey) { listKey = key; renderList(config) }
     }
+    customHeaderActions.hidden = config.profiles.length === 0
     for (const { preset, tile, apply } of tiles) {
       const active = matchesPreset(config, preset)
       tile.toggleAttribute('data-tb-current', active)
@@ -1400,7 +1477,10 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
         if (summary.textContent !== nextText) summary.textContent = nextText
       }
     }
-    createBtn.disabled = saveCurrentBtn.disabled = readOnly || config.profiles.length >= MAX_PROFILES
+    const cannotAdd = readOnly || config.profiles.length >= MAX_PROFILES
+    createBtn.disabled = saveCurrentBtn.disabled = cannotAdd
+    if (emptyCreateBtn) emptyCreateBtn.disabled = cannotAdd
+    if (emptySaveBtn) emptySaveBtn.disabled = cannotAdd
     presets.disabled = profiles.disabled = schedule.disabled = download.disabled = upload.disabled = textTransfer.disabled = restoreHost.disabled = readOnly
     enabled.checked = config.schedule.enabled
     mode.value = config.schedule.mode

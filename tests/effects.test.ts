@@ -3,6 +3,8 @@ import test from 'node:test'
 import { DEFAULT, profileSnapshot } from '../src/shared/config.ts'
 import type { ThemeConfig } from '../src/shared/config.ts'
 import { createEffects } from '../src/shared/effects.ts'
+import { watchFocus } from '../src/shared/sync.ts'
+import { getEventListeners } from 'node:events'
 import type { MediaStore } from '../src/shared/media-db.ts'
 import { rotationStep } from '../src/shared/rotation.ts'
 import type { RotationAction, RotationState } from '../src/shared/rotation.ts'
@@ -26,11 +28,16 @@ function fixture() {
     },
   } as MediaStore
   class Face { async load() { return this } }
-  const doc = { visibilityState: 'visible', fonts: new Set(), defaultView: { FontFace: Face, matchMedia: () => system,
-    setInterval(run: () => void, ms: number) { assert.equal(ms, 30000); timer = run; return 1 }, clearInterval() { timer = undefined },
-  } } as unknown as Document
+  const rootAttrs = new Set<string>()
+  const win = Object.assign(new EventTarget(), { FontFace: Face, matchMedia: () => system, __codexhostWindowHidden: false,
+    setInterval(run: () => void, ms: number) { assert.equal(ms, 30000); timer = run; return 1 },
+    clearInterval(id?: number) { if (id === 1) timer = undefined },
+  })
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', fonts: new Set(), defaultView: win,
+    documentElement: { hasAttribute: (key: string) => rootAttrs.has(key) },
+  }) as unknown as Document
   const effects = createEffects(doc, signal.signal, media, { send: notice => { broadcasts.push(notice.type) } }, () => { paint++ })
-  return { loads, actions, broadcasts, effects, system, doc, signal,
+  return { loads, actions, broadcasts, effects, system, doc, signal, win, rootAttrs,
     tick() { timer?.() }, get paints() { return paint }, get timer() { return timer }, setSaved(state: RotationState) { saved = state },
     deferRead(pending: Promise<ReturnType<typeof rotationStep>>) { deferRead = pending },
   }
@@ -91,6 +98,43 @@ test('late pool transactions are ignored after a time-based switch and interval 
   assert.deepEqual(f.actions, ['read', 'read', 'tick'])
   assert.equal(f.broadcasts.length, 1)
   f.effects.dispose()
+})
+
+for (const gate of ['flag', 'attribute'] as const) test(`shell ${gate} defers schedule and rotation ticks until shown`, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 1, 8) })
+  const f = fixture(), timedPool = { ...pool, interval: 'hourly' as const }
+  const offFocus = watchFocus(f.doc, () => f.effects.focus())
+  const base: ThemeConfig = { ...DEFAULT, rotation: timedPool, profiles: [day],
+    schedule: { ...DEFAULT.schedule, enabled: true, mode: 'system', dayProfile: day.id } }
+  f.effects.adopt(base); await turn(); await turn()
+  const hidden = (next: boolean) => {
+    if (gate === 'flag') f.win.__codexhostWindowHidden = next
+    else if (next) f.rootAttrs.add('data-codexhost-window-hidden')
+    else f.rootAttrs.clear()
+    f.win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: next } }))
+  }
+  hidden(true)
+  const actions = f.actions.length, paints = f.paints
+  context.mock.timers.setTime(+new Date(2026, 0, 1, 9))
+  f.tick(); f.effects.focus(); f.win.dispatchEvent(new Event('focus'))
+  f.system.matches = true; f.system.dispatchEvent(new Event('change'))
+  f.tick(); await turn()
+  assert.equal(f.actions.length, actions)
+  assert.equal(f.paints, paints)
+  assert.equal(f.doc.visibilityState, 'visible')
+  assert.equal(f.effects.effective()?.source.kind, 'local-image')
+  hidden(false); await turn()
+  assert.deepEqual(f.effects.effective()?.source, DEFAULT.source)
+  f.system.matches = false; f.system.dispatchEvent(new Event('change')); await turn()
+  f.tick(); await turn()
+  assert.equal(f.actions.at(-1), 'tick')
+  offFocus(); f.signal.abort()
+  assert.equal(f.timer, undefined)
+  assert.equal(getEventListeners(f.win, 'codexhost:window-hidden-change').length, 0)
+  assert.equal(getEventListeners(f.system, 'change').length, 0)
+  const finalActions = f.actions.length
+  hidden(true); hidden(false); f.tick(); await turn()
+  assert.equal(f.actions.length, finalActions)
 })
 
 test('startup consumes reload once, or chooses one temporary seed for the effective scheduled generator', async context => {

@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { DEFAULT, FONT_PRESETS, NATIVE_DEFAULT, PRESET_ASSET_PATH, readAppearance, SURFACES } from '../src/shared/config.ts'
-import { builtIn, presetPatch } from '../src/page/profiles.ts'
+import { builtIn, blankCustomDraft, presetPatch } from '../src/page/profiles.ts'
 import { analyzeFrameDark, appearanceMarks, colorMarks, contrast, desktopHostScheme, extractWallpaperColor, FONT_STACKS, hexToRgb, hslToHsv, hslToRgb, hsvToHsl, markerCss, paletteFor, reconcileMarks, rgbToHex, rgbToHsl } from '../src/shared/palette.ts'
+import type { TestContext } from 'node:test'
+import type { WebApi } from '../src/host-api.ts'
+import { activate } from '../src/web/index.ts'
 import { createWindowChrome, DARK_ATTR, THEME_SOURCE, titlebarTone } from '../src/web/chrome.ts'
 
 test('semantic palettes produce a deterministic and readable accent in both schemes', () => {
@@ -44,6 +47,10 @@ test('CSS reconstructs all 24 accent bits with distinct complete prefixes', () =
       assert.match(base, /--dsw-alias-file-diff-deleted-marker:/)
       assert.match(base, /\[data-composer-card\]:focus-within/)
       assert.match(base, /\[data-cx-region="sidebar"\][^\{]*\[aria-current="page"\]/)
+      assert.doesNotMatch(base, /\[data-cx-region="sidebar"\]\s+button:not\(:has\(\[data-codexhost-mark\],\s*\[data-codexhost-wordmark\]\)\)\s+svg/)
+      assert.doesNotMatch(base, /\[data-cx-region="topbar"\]\s+button:not\(:disabled\)\s+svg/)
+      assert.match(base, /\[data-cx-region="sidebar"\][^\{]*:is\(\[aria-current="page"\],\s*\[aria-selected="true"\],\s*\[data-active="true"\],\s*\[aria-pressed="true"\],\s*:hover\)[^\{]*svg[^\{]*\{\s*color:\s*var\(--tb-accent\)/)
+      assert.match(base, /\[data-cx-region="topbar"\]\s+button:not\(:disabled\):is\(\[aria-current="page"\],\s*\[aria-selected="true"\],\s*\[data-active="true"\],\s*\[aria-pressed="true"\],\s*:hover\)\s+svg\s*\{\s*color:\s*var\(--tb-accent\)/)
       assert.match(base, /\[data-thread-branch\]:not\(\[data-thread-branch\] \[data-thread-branch\]\):has\(> \[role="group"\]:not\(\[hidden\]\)\)/)
       assert.match(base, /svg\[data-codexhost-mark="otter"\]\s*>\s*circle/)
       assert.match(base, /svg\[data-codexhost-wordmark="codexhost"\]\s*\[data-codexhost-word="host"\]\s*rect/)
@@ -69,6 +76,8 @@ test('CSS reconstructs all 24 accent bits with distinct complete prefixes', () =
       assert.match(base, /--app-color-background-surface:/)
       assert.match(base, /--codex-theme-accent-color:\s*var\(--tb-accent\)/)
       assert.match(base, /nav\[data-app-navigation-rail\]\s*:is\(\[aria-current="page"\]/)
+      assert.doesNotMatch(base, /nav\[data-app-navigation-rail\]\s*:is\(button,\s*a\):not\(:has\(\[data-codexhost-mark\]\)\)\s+svg/)
+      assert.match(base, /nav\[data-app-navigation-rail\][^\{]*:is\(\[aria-current="page"\],\s*\[aria-selected="true"\],\s*\[data-active="true"\],\s*\[aria-pressed="true"\],\s*:hover\)\s+svg[^\{]*\{\s*color:\s*var\(--tb-accent\)/)
       assert.match(base, /\[data-cx-sidebar-thread-tree-root-expanded\]/)
       assert.match(base, /\[data-composer-surface-variant\]:focus-within/)
       assert.match(base, /\[data-composer-surface-variant\]:has\(>\s*\.tb-otter-pet\),\s*\[data-composer-rail\]\[data-composer-rail-placement="above"\]:has\(>\s*\.tb-otter-pet\)\s*\{[^}]*overflow:\s*visible\s*!important/)
@@ -101,6 +110,88 @@ test('CSS reconstructs all 24 accent bits with distinct complete prefixes', () =
     }
   }
 })
+test('offscreen chat cards release blur with sufficient specificity and hidden windows retain Host pause rules', () => {
+  const css = readFileSync('src/web/web.css', 'utf8')
+  const scope = 'html body[data-cx-ext-theme-background-s-card]'
+  const away = `${scope} [data-chat-flow-key]:not([data-chat-flow-key] *, [data-chat-near-viewport])`
+  const cards = `${away} :is(.md-code-block, [data-diff], [data-variant="think"][data-expanded], section[data-turn-changes])`
+  const children = `${away} [data-variant="think"][data-expanded] > [data-open] > *`
+  assert.ok(css.includes(`${cards},\n${children} {\n  -webkit-backdrop-filter: none;\n  backdrop-filter: none;\n}`))
+  // Six attribute selectors on both thought-child rules; equal specificity requires later source order.
+  const enabled = `${scope} [data-cx-region="conversation"] [data-variant="think"][data-expanded] > [data-open] > [data-disclosure-row]`
+  assert.equal((children.match(/\[/g) ?? []).length - 1, (enabled.match(/\[/g) ?? []).length)
+  assert.ok(css.indexOf(children) > css.indexOf(enabled))
+  assert.ok(css.indexOf(cards) > css.indexOf(`${scope} :is([data-diff], .md-code-block)`))
+  assert.doesNotMatch(css, /(?:^|[;{\n])\s*(?:-webkit-)?backdrop-filter:\s*(?!none\b)[^;{}]*!important/m)
+  assert.match(css, /html\[data-codexhost-window-hidden\] \.tb-otter-pet \*\s*\{\s*animation-play-state: paused !important/)
+  assert.doesNotMatch(css, /animation-play-state:\s*running/)
+})
+
+function cssRule(css: string, selector: string) {
+  const start = css.indexOf(selector)
+  assert.ok(start >= 0, `missing selector: ${selector}`)
+  return css.slice(start).split('{')[1].split('}')[0]
+}
+
+test('Web extension surfaces use stable anchors, one main plate and a readable detail shell', () => {
+  const css = readFileSync('src/web/web.css', 'utf8')
+  const main = cssRule(css, '[data-cx-region="app"] [data-slot="main"] > :not([data-cx-region="conversation"], [data-plugins-section][data-standalone], [data-host-extension-page="theme-background"], [data-cx-web-ext-mount])')
+  assert.match(main, /background: color-mix\(in srgb, var\(--tb-canvas\) var\(--tb-p-bg\), transparent\)/)
+  const sticky = '[data-web-extensions] > div:has(> nav[role="tablist"])'
+  assert.match(cssRule(css, `${sticky} {`), /var\(--tb-canvas\) var\(--tb-p-bg\)/)
+  assert.match(cssRule(css, `${sticky}::after`), /background: none/)
+  assert.match(cssRule(css, '[data-web-extensions] [data-web-extension] {'), /background: var\(--tb-card-plate\)/)
+  const detail = '[role="dialog"][aria-modal="true"]:not([data-shortcut-modal="settings"]):has(> [data-web-extension-detail])'
+  assert.match(cssRule(css, detail), /background: var\(--tb-card-overlay\)/)
+  assert.match(cssRule(css, ' [data-web-extension-detail] {'), /--dsw-alias-bg-base: var\(--tb-surface\)/)
+  assert.match(cssRule(css, ' [data-web-extension-detail] {'), /background: transparent/)
+  assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-settings] [data-shortcut-modal="settings"] {'), /var\(--tb-p-settings\)/)
+  assert.doesNotMatch(css, /\.(?:stickyBar|featuredCard|rowCard|surface|dialog)(?:[\s{:[.#>])/)
+  assert.equal((css.match(/html:has\(/g) ?? []).length, 2, 'no new root-level :has selectors')
+})
+
+test('Desktop extension cards, sticky bar and inputs follow their respective surface controls', () => {
+  const css = readFileSync('src/desktop/settings-shadow.css', 'utf8')
+  assert.match(cssRule(css, '.settings-extensions__sticky-bar {'), /background: var\(--tb-settings-plate\)/)
+  assert.match(cssRule(css, '.settings-extensions__sticky-bar::after'), /background: none/)
+  for (const name of ['.settings-extensions-card', '.settings-extensions-card--featured', '.settings-extensions__import-button', '.settings-extensions-btn-install', '.settings-extensions__search-input', '.settings-extensions-segmented__tab[aria-selected="true"]']) {
+    assert.match(cssRule(css, name), /background-color: var\(--tb-surface\)/)
+  }
+  assert.match(cssRule(css, ':host-context([data-cx-theme-background-s-card]) :is(.settings-card,'), /var\(--tb-p-card\)/)
+  assert.match(cssRule(css, ':host-context([data-cx-theme-background-s-input])'), /background-color: var\(--tb-settings-input-plate\)/)
+  assert.doesNotMatch(css, /background(?:-color)?:\s*(?:#fff(?:fff)?\b|var\(--settings-bg\))/i)
+})
+
+test('wallpaper sidebar removes only decorative fades and badge rings, preserving inactive activity icons', () => {
+  const css = readFileSync('src/web/web.css', 'utf8')
+  const sidebar = 'html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"]'
+  for (const list of ['[role="tree"] + div[aria-hidden="true"]', 'div:has(> [role="tree"])']) {
+    assert.match(cssRule(css, `${sidebar} ${list} + span:empty:last-of-type`), /display: none/)
+  }
+  assert.match(cssRule(css, `${sidebar} [data-attention]`), /box-shadow: none/)
+  assert.ok(css.includes('button:not(:has([data-codexhost-mark], [data-codexhost-wordmark])):is([aria-current="page"], [aria-selected="true"], [data-active="true"], [aria-pressed="true"], :hover) svg'))
+  assert.doesNotMatch(css, /\.(?:fade|activityDot|activityButtonActive)\b/)
+})
+
+test('wallpaper seam, opaque native options and drag selection use stable scoped hooks', () => {
+  const css = readFileSync('src/web/web.css', 'utf8')
+  assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-bg] [data-cx-region="app"] {'), /--dsh-main-seam-radius: 0px/)
+  const options = cssRule(css, 'html body[data-cx-ext-theme-background-s-card] select:not([data-tb-page] *) option')
+  assert.match(options, /background-color: var\(--tb-surface\)/)
+  assert.match(options, /color: var\(--tb-text\)/)
+  assert.match(cssRule(css, '[data-selection-drag] .tb-otter-pet'), /pointer-events: none !important/)
+})
+
+test('backdrop layers and otter pet isolate compositor layers without continuous filter rasterization', () => {
+  for (const [file, layerSel] of [['src/web/web.css', '.tb-web-layer'], ['src/desktop/desktop.css', '.tb-desktop-layer']] as const) {
+    const css = readFileSync(file, 'utf8')
+    assert.match(cssRule(css, `${layerSel} {`), /transform: translateZ\(0\)/, `${file} promotes backdrop layer`)
+    assert.match(cssRule(css, '> .tb-otter-pet {'), /transform: translateZ\(0\)/, `${file} isolates otter pet layer`)
+    assert.doesNotMatch(cssRule(css, '.tb-otter-pet .tb-otter-svg {'), /\bfilter:/, `${file} avoids per-tick SVG drop-shadow filter`)
+    assert.doesNotMatch(cssRule(css, '.tb-otter-pet .tb-otter-shadow {'), /\bfilter:/, `${file} avoids shadow blur filter`)
+  }
+})
+
 test('reconciliation removes stale bits, plate, scheme and palette markers', () => {
   const state = new Set<string>(), dom = new Set<string>()
   const update = (names: string[]) => {
@@ -159,6 +250,19 @@ const mix = (front: string, back: string, opacity: number) => {
   const behind = hexToRgb(back)
   return rgbToHex(hexToRgb(front).map((channel, i) => channel * opacity + behind[i] * (1 - opacity)))
 }
+test('detail overlay retains readable text at zero and low card opacity in both schemes', () => {
+  const css = readFileSync('src/web/web.css', 'utf8')
+  assert.match(css, /--tb-card-overlay: color-mix\(in srgb, var\(--tb-surface\) max\(95%, var\(--tb-p-card\)\), transparent\)/)
+  for (const scheme of ['light', 'dark'] as const) {
+    const colors = paletteFor('#468abc', scheme)
+    for (const opacity of [0, 0.05, 0.5, 1]) for (const wallpaper of ['#000000', '#ffffff']) {
+      const shell = mix(colors.surface, wallpaper, Math.max(0.95, opacity))
+      assert.ok(contrast(colors.text, shell) >= 4.5)
+      assert.ok(contrast(colors.muted, shell) >= 4.5)
+    }
+  }
+})
+
 test('all four built-in bundles ship public assets/ WebPs, complete palette/font settings, hue-separated accents, and WCAG AA primary buttons; fresh defaults keep WCAG AA on worst-case wallpapers', () => {
   const wallpaperHues: Record<string, number> = {
     default: 215, forest: 101, minimal: 208, glass: 192,
@@ -193,11 +297,19 @@ test('all four built-in bundles ship public assets/ WebPs, complete palette/font
     for (const background of [colors.accent, mix(colors.accent, colors.text, 0.87), mix(colors.accent, colors.text, 0.76)]) {
       assert.ok(contrast(colors.onAccent, background) >= 4.5, `${preset.name} ${preset.schemeOverride} primary button`)
     }
-    assert.ok(preset.opacities.bg <= 35 && preset.opacities.sidebar <= 15 && preset.blurs.bg === 0 && preset.blurs.sidebar === 0 && preset.blurs.card === 0 && preset.blurs.input === 0,
-      `${preset.name} keeps crisp transparent canvas/sidebar and zero-blur cards/composer`)
+    assert.ok(preset.opacities.bg <= 35 && preset.opacities.sidebar >= 35 && preset.opacities.sidebar <= 60 && preset.opacities.sidebar % 5 === 0 && preset.blurs.bg === 0 && preset.blurs.sidebar === 0 && preset.blurs.card === 0 && preset.blurs.input === 0 && preset.blurs.settings === 0,
+      `${preset.name} keeps crisp transparent canvas, readable translucent sidebar (5% stepped), and zero-blur defaults across all surfaces`)
+    assert.equal(patch.opacities?.sidebar, preset.opacities.sidebar, `${preset.name} sidebar opacity aligns with 5% normalization grid`)
     assert.ok(preset.opacities.card >= 50 && preset.opacities.input >= 80 && preset.opacities.settings >= 90,
       `${preset.name} keeps translucent cards, composer and settings readable`)
   }
+  const defaultPreset = builtIn.find(item => item.name === 'default')!
+  assert.notEqual(defaultPreset.accent, '#00ef07', 'default accent replaces neon green')
+  const [defaultHue] = rgbToHsl(...hexToRgb(defaultPreset.accent))
+  const [syncGreenHue] = rgbToHsl(...hexToRgb('#179365'))
+  assert.ok(hueDist(defaultHue, syncGreenHue) >= 60, 'default accent does not collide with green sync status indicator')
+  assert.equal(blankCustomDraft().appearance.opacities.sidebar, 45, 'new custom draft starts with readable translucent sidebar')
+  assert.equal(blankCustomDraft().appearance.blurs.settings, 0, 'new custom draft avoids double settings backdrop-filter')
   const fresh = { ...NATIVE_DEFAULT, name: 'native host fallback' }
   const appearance = readAppearance(fresh)
   for (const host of ['light', 'dark'] as const) for (const wallpaper of [[0], [255], [0, 255]]) {
@@ -268,10 +380,7 @@ test('HSV and HSL round trip and image sampling ignores clear pixels', () => {
   assert.equal(analyzeFrameDark(frame, doc), false)
 })
 
-test('Web window chrome syncs theme-color, data-ds-theme-source, and Windows titlebar probe without clobbering Host state', () => {
-  assert.ok(contrast('#f1f2f4', titlebarTone('#5c9eff', 'dark')) >= 10)
-  assert.ok(contrast('#191b20', titlebarTone('#b23262', 'light')) >= 10)
-
+function chromeFixture(onAttribute = (_target: object, _attributeName: string) => {}) {
   type FakeEl = {
     tag: string
     name?: string
@@ -303,8 +412,8 @@ test('Web window chrome syncs theme-color, data-ds-theme-source, and Windows tit
         removeProperty: k => { styleMap.delete(k) },
       },
       getAttribute: k => attrs.get(k) ?? null,
-      setAttribute: (k, v) => { attrs.set(k, v) },
-      removeAttribute: k => { attrs.delete(k) },
+      setAttribute: (k, v) => { attrs.set(k, v); onAttribute(el, k) },
+      removeAttribute: k => { if (attrs.delete(k)) onAttribute(el, k) },
       hasAttribute: k => attrs.has(k),
       appendChild(child) { child.remove(); child.parent = this; children.push(child); return child },
       insertBefore(child, ref) {
@@ -334,7 +443,23 @@ test('Web window chrome syncs theme-color, data-ds-theme-source, and Windows tit
   const hostMeta = makeEl('meta'); hostMeta.name = 'theme-color'; hostMeta.content = '#ffffff'
   head.appendChild(hostMeta)
 
-  const doc = { documentElement: root, head, body, createElement: (tag: string) => makeEl(tag) } as unknown as Document
+  const system = Object.assign(new EventTarget(), { matches: false })
+  const win = Object.assign(new EventTarget(), {
+    matchMedia: (query: string) => query === '(prefers-color-scheme: dark)' ? system : Object.assign(new EventTarget(), { matches: false }),
+    setInterval: () => 1, clearInterval() {},
+  })
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: root, head, body, defaultView: win, visibilityState: 'visible',
+    createElement: (tag: string) => makeEl(tag), querySelector: () => null,
+  }) as unknown as Document
+  return { root, head, body, hostMeta, doc, system }
+}
+
+test('Web window chrome syncs theme-color, data-ds-theme-source, and Windows titlebar probe without clobbering Host state', () => {
+  assert.ok(contrast('#f1f2f4', titlebarTone('#5c9eff', 'dark')) >= 10)
+  assert.ok(contrast('#191b20', titlebarTone('#b23262', 'light')) >= 10)
+  const { root, head, body, hostMeta, doc } = chromeFixture()
+  root.setAttribute(THEME_SOURCE, 'light')
   const chrome = createWindowChrome(doc)
 
   // Light Host + Dark theme override: syncs data-ds-dark-theme, theme-color, data-ds-theme-source, and wakes WCO probe
@@ -352,10 +477,10 @@ test('Web window chrome syncs theme-color, data-ds-theme-source, and Windows tit
   // System-schedule mode must not hijack data-ds-theme-source, while still syncing body dark attribute
   chrome.update({ active: true, effective: 'dark', hostScheme: 'light', accent: '#e5a952', allowThemeSource: false })
   assert.equal(body.getAttribute(DARK_ATTR), 'tb')
-  assert.equal(root.getAttribute(THEME_SOURCE), 'system')
-  assert.equal(chrome.ownsThemeSource('system'), false)
+  assert.equal(root.getAttribute(THEME_SOURCE), 'light')
+  assert.equal(chrome.ownsThemeSource('light'), false)
 
-  // Re-apply override, then Host itself switches to dark: stopping override must NOT revert Host back to light/'system'
+  // Re-apply override, then Host itself switches to dark: stopping override must NOT revert Host back to light
   chrome.update({ active: true, effective: 'dark', hostScheme: 'light', accent: '#e5a952', allowThemeSource: true })
   assert.equal(root.getAttribute(THEME_SOURCE), 'dark')
   body.setAttribute(DARK_ATTR, '')
@@ -375,3 +500,111 @@ test('Web window chrome syncs theme-color, data-ds-theme-source, and Windows tit
   assert.equal(body.style.getPropertyValue('--tb-chrome-scheme'), '')
   assert.deepEqual(head.children, [hostMeta])
 })
+
+for (const hostScheme of ['light', 'dark'] as const) {
+  test(`system ${hostScheme}: chrome keeps native theme source untouched and restores body`, () => {
+    let writes = 0
+    const { root, body, doc, head, hostMeta } = chromeFixture((_target, attr) => { if (attr === THEME_SOURCE) writes++ })
+    if (hostScheme === 'dark') body.setAttribute(DARK_ATTR, '')
+    writes = 0
+    const chrome = createWindowChrome(doc), effective = hostScheme === 'light' ? 'dark' : 'light'
+    for (let i = 0; i < 4; i++) chrome.update({ active: true, effective, hostScheme, accent: null, allowThemeSource: true })
+    assert.equal(root.getAttribute(THEME_SOURCE), 'system')
+    assert.equal(writes, 0)
+    assert.equal(chrome.ownsThemeSource('system'), false)
+    assert.equal(body.getAttribute(DARK_ATTR), effective === 'dark' ? 'tb' : null)
+    chrome.update({ active: false, effective: hostScheme, hostScheme, accent: null, allowThemeSource: true })
+    assert.equal(body.getAttribute(DARK_ATTR), hostScheme === 'dark' ? '' : null)
+    assert.equal(chrome.ownsDarkAttr(body.getAttribute(DARK_ATTR)), false)
+    chrome.dispose(hostScheme)
+    assert.equal(writes, 0)
+    assert.deepEqual(head.children, [hostMeta])
+  })
+}
+
+function observeChrome(context: TestContext) {
+  const observers: Observer[] = [], pending = new Set<Observer>()
+  class Observer {
+    target?: object
+    filter?: string[]
+    records: MutationRecord[] = []
+    callback: MutationCallback
+    constructor(callback: MutationCallback) { this.callback = callback; observers.push(this) }
+    observe(target: object, options: MutationObserverInit) { this.target = target; this.filter = options.attributeFilter }
+    disconnect() { this.target = undefined; this.records = []; pending.delete(this) }
+  }
+  const f = chromeFixture((target, attributeName) => {
+    for (const observer of observers) {
+      if (observer.target === target && observer.filter?.includes(attributeName)) {
+        observer.records.push({ attributeName } as MutationRecord)
+        pending.add(observer)
+      }
+    }
+  })
+  for (const [name, value] of [['document', f.doc], ['MutationObserver', Observer]] as const) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value })
+    context.after(() => { if (before) Object.defineProperty(globalThis, name, before); else Reflect.deleteProperty(globalThis, name) })
+  }
+  return { ...f, observers, flush() {
+    let rounds = 0
+    while (pending.size) {
+      assert.ok(++rounds <= 8, 'theme observers must settle without a native theme feedback loop')
+      for (const observer of [...pending]) {
+        pending.delete(observer)
+        const records = observer.records.splice(0)
+        observer.callback(records, observer as unknown as MutationObserver)
+      }
+    }
+  } }
+}
+
+for (const source of ['system', 'light', 'dark'] as const) for (const hostScheme of source === 'system' ? ['light', 'dark'] as const : [source]) {
+  test(`Web activate: ${source}/${hostScheme} override settles, follows Host changes and disposes`, async context => {
+    const f = observeChrome(context), signal = new AbortController()
+    f.root.setAttribute(THEME_SOURCE, source)
+    f.system.matches = hostScheme === 'dark'
+    if (hostScheme === 'dark') f.body.setAttribute(DARK_ATTR, '')
+    const effective = hostScheme === 'light' ? 'dark' : 'light'
+    let changed!: Parameters<WebApi['storage']['onChange']>[0]
+    const api: WebApi = {
+      id: 'theme-background', apiVersion: 1, signal: signal.signal, track() {}, assets: { url: path => path },
+      dom: { mount: () => undefined,
+        mark: (el, name) => el.setAttribute(`data-cx-ext-theme-background-${name}`, ''),
+        unmark: (el, name) => el.removeAttribute(`data-cx-ext-theme-background-${name}`),
+      },
+      storage: {
+        async get() { return { theme: { ...NATIVE_DEFAULT, schemeOverride: effective } } },
+        async set() { throw new Error('Web must never write Host settings') },
+        onChange(fn) { changed = fn; return () => {} },
+      },
+    }
+    const dispose = activate(api)
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve))
+      f.flush()
+      assert.equal(f.root.getAttribute(THEME_SOURCE), source === 'system' ? 'system' : effective)
+      assert.equal(f.body.getAttribute(DARK_ATTR), effective === 'dark' ? 'tb' : null)
+      changed({ theme: NATIVE_DEFAULT }); f.flush()
+      assert.equal(f.root.getAttribute(THEME_SOURCE), source)
+      assert.equal(f.body.getAttribute(DARK_ATTR), hostScheme === 'dark' ? '' : null)
+      changed({ theme: { ...NATIVE_DEFAULT, schemeOverride: effective } }); f.flush()
+      if (source === 'system') {
+        // Host writes root first, including when its body value already matches our light override.
+        f.system.matches = effective === 'dark'
+        f.root.setAttribute(THEME_SOURCE, 'system')
+        if (effective === 'dark') f.body.setAttribute(DARK_ATTR, ''); else f.body.removeAttribute(DARK_ATTR)
+        f.flush()
+        assert.equal(f.body.getAttribute(DARK_ATTR), effective === 'dark' ? '' : null)
+        assert.equal(f.root.getAttribute(THEME_SOURCE), 'system')
+      }
+    } finally { dispose(); signal.abort() }
+    f.flush()
+    assert.ok(f.observers.every(observer => !observer.target))
+    assert.equal(f.root.getAttribute(THEME_SOURCE), source)
+    assert.equal(f.body.getAttribute(DARK_ATTR), (source === 'system' ? effective : hostScheme) === 'dark' ? '' : null)
+    assert.deepEqual(f.head.children, [f.hostMeta])
+    assert.equal(f.body.styleMap.size, 0)
+    assert.ok([...f.body.attrs.keys()].every(attr => !attr.startsWith('data-cx-ext-theme-background-')))
+  })
+}

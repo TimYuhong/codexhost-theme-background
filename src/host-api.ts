@@ -44,7 +44,7 @@ export type WebApi = {
   readonly apiVersion: 1
   readonly signal: AbortSignal
   dom: Marks & {
-    mount(target: HTMLElement | 'app' | 'topbar' | 'sidebar' | 'conversation',
+    mount(target: HTMLElement | 'app' | 'topbar' | 'sidebar' | 'conversation' | 'composer-dock',
           position?: 'prepend' | 'append'): { container: HTMLElement; dispose: Dispose } | undefined
   }
   storage: StorageApi

@@ -53,36 +53,42 @@ function mesh(g: CanvasRenderingContext2D, params: Extract<Source, { kind: 'mesh
   const noise = createNoise(params.seed)
   const dark = rng() < 0.5
   const baseHue = Math.round(rng() * 360)
-  const count = Math.round(7 + 9 * params.scale * params.intensity)
-  const blobs: { x: number; y: number; r: number; hx: number; hy: number; speed: number; hue: number; sat: number; lit: number }[] = []
+  const count = Math.min(12, Math.round(6 + 7 * params.scale * params.intensity))
+  const alpha = (0.22 + 0.3 * params.intensity).toFixed(3)
+  const innerAlpha = (+alpha * 0.35).toFixed(3)
+  const blobs: { x: number; y: number; r: number; hx: number; hy: number; speed: number; c0: string; c1: string }[] = []
   for (let i = 0; i < count; i++) {
+    const hue = (baseHue + (rng() < 0.5 ? 30 : 180) + rng() * 60) % 360
+    const sat = Math.round(45 + rng() * 50 * params.intensity)
+    const lit = dark ? Math.round(18 + rng() * 35 * params.intensity) : Math.round(60 + rng() * 25 * params.intensity)
     blobs.push({
       x: rng(), y: rng(),
       r: (0.22 + rng() * 0.6) * params.scale,
       hx: rng() * 4 - 2, hy: rng() * 4 - 2,
       speed: 0.05 + rng() * 0.1,
-      hue: (baseHue + (rng() < 0.5 ? 30 : 180) + rng() * 60) % 360,
-      sat: Math.round(45 + rng() * 50 * params.intensity),
-      lit: dark ? Math.round(18 + rng() * 35 * params.intensity) : Math.round(60 + rng() * 25 * params.intensity),
+      c0: `hsla(${hue},${sat}%,${lit}%,${alpha})`,
+      c1: `hsla(${hue},${Math.round(sat * 0.6)}%,${lit}%,${innerAlpha})`,
     })
   }
-  const alpha = (0.22 + 0.3 * params.intensity).toFixed(3)
-  const innerAlpha = (+alpha * 0.35).toFixed(3)
+  const bg = dark ? '#0a0b0e' : '#f5f7fa'
   return (w, h, pad, frame) => {
     const t = frame * 0.028
-    g.fillStyle = dark ? '#0a0b0e' : '#f5f7fa'
+    g.fillStyle = bg
     g.fillRect(-pad, -pad, w + 2 * pad, h + 2 * pad)
+    const minSide = Math.min(w, h)
     for (const b of blobs) {
       const phase = t * b.speed
       const cx = (((b.x + noise(b.hx + phase * 0.3, b.hy) * 0.25 + phase * 0.03) % 1 + 1) % 1) * w
       const cy = (((b.y + noise(b.hx, b.hy + phase * 0.3) * 0.25 + phase * 0.012) % 1 + 1) % 1) * h
-      const r = b.r * Math.min(w, h) * (0.8 + 0.4 * Math.sin(phase + b.hx))
+      const r = b.r * minSide * (0.8 + 0.4 * Math.sin(phase + b.hx))
       const rad = g.createRadialGradient(cx, cy, 0, cx, cy, r)
-      rad.addColorStop(0, `hsla(${b.hue},${b.sat}%,${b.lit}%,${alpha})`)
-      rad.addColorStop(0.55, `hsla(${b.hue},${Math.round(b.sat * 0.6)}%,${b.lit}%,${innerAlpha})`)
+      rad.addColorStop(0, b.c0)
+      rad.addColorStop(0.55, b.c1)
       rad.addColorStop(1, 'hsla(0,0%,0%,0)')
       g.fillStyle = rad
-      g.fillRect(-pad, -pad, w + 2 * pad, h + 2 * pad)
+      const x0 = Math.max(-pad, cx - r), y0 = Math.max(-pad, cy - r)
+      const x1 = Math.min(w + pad, cx + r), y1 = Math.min(h + pad, cy + r)
+      if (x1 > x0 && y1 > y0) g.fillRect(x0, y0, x1 - x0, y1 - y0)
     }
   }
 }
@@ -128,37 +134,38 @@ function rain(g: CanvasRenderingContext2D, params: PatternSource): Draw2D {
   const rng = createRng(params.seed)
   const dark = rng() < 0.5
   const hue = Math.round(rng() * 360)
-  const count = Math.round(30 + params.density * 150)
-  const drops: { x: number; y: number; len: number; speed: number; sat: number; lit: number; alpha: number; width: number }[] = []
+  const count = Math.round(24 + params.density * 66)
+  type Drop = { x: number; y: number; len: number; speed: number }
+  const buckets: { style: string; width: number; drops: Drop[] }[] = [0, 1, 2, 3].map(i => ({
+    style: `hsla(${hue},${Math.round(35 + i * 10)}%,${dark ? 58 + i * 6 : 44 + i * 5}%,${(0.14 + i * 0.08).toFixed(2)})`,
+    width: 0.9 + i * 0.35,
+    drops: [],
+  }))
   for (let i = 0; i < count; i++) {
-    drops.push({
+    buckets[i & 3]!.drops.push({
       x: rng(),
       y: rng(),
       len: (0.035 + rng() * 0.075) * (0.7 + params.scale * 0.5),
       speed: (0.25 + rng() * 0.55) * (0.6 + params.scale * 0.5),
-      sat: Math.round(30 + rng() * 40),
-      lit: dark ? Math.round(55 + rng() * 25) : Math.round(40 + rng() * 25),
-      alpha: 0.12 + rng() * 0.28,
-      width: 0.8 + rng() * 1.4,
     })
   }
+  const bg = dark ? '#07080c' : '#f4f6f9'
   return (w, h, pad, frame) => {
     const t = frame * 0.016
-    g.fillStyle = dark ? '#07080c' : '#f4f6f9'
+    g.fillStyle = bg
     g.fillRect(-pad, -pad, w + 2 * pad, h + 2 * pad)
-    for (const d of drops) {
-      const yy = (((d.y + t * d.speed) % 1) + 1) % 1
-      const x = d.x * w
-      const y0 = yy * h
-      const y1 = y0 - d.len * h
-      const grad = g.createLinearGradient(x, y0, x, y1)
-      grad.addColorStop(0, `hsla(${hue},${d.sat}%,${d.lit}%,${d.alpha.toFixed(2)})`)
-      grad.addColorStop(1, 'hsla(0,0%,0%,0)')
-      g.strokeStyle = grad
-      g.lineWidth = d.width
+    for (const bucket of buckets) {
+      if (!bucket.drops.length) continue
+      g.strokeStyle = bucket.style
+      g.lineWidth = bucket.width
       g.beginPath()
-      g.moveTo(x, y0)
-      g.lineTo(x, y1)
+      for (const d of bucket.drops) {
+        const yy = (((d.y + t * d.speed) % 1) + 1) % 1
+        const x = d.x * w
+        const y0 = yy * h
+        g.moveTo(x, y0)
+        g.lineTo(x, y0 - d.len * h)
+      }
       g.stroke()
     }
   }
@@ -169,17 +176,23 @@ function contour(g: CanvasRenderingContext2D, params: PatternSource): Draw2D {
   const rng = createRng(params.seed + 1013)
   const dark = rng() < 0.5
   const hue = Math.round(rng() * 360)
-  const layers = Math.round(16 + params.density * 46)
+  const layers = Math.round(12 + params.density * 20)
   const freq = 0.0016 / params.scale
   const amp = 0.055 * params.scale
+  const styles = Array.from({ length: layers + 1 }, (_, i) => {
+    const lit = dark ? 20 + (i / layers) * 22 : 62 - (i / layers) * 18
+    return `hsla(${(hue + i * 2) % 360},30%,${lit}%,${(0.25 + 0.2 * (i / layers)).toFixed(2)})`
+  })
+  const bg = dark ? '#0a0b0e' : '#f6f7fa'
   return (w, h, pad, frame) => {
     const t = frame * 0.032
-    g.fillStyle = dark ? '#0a0b0e' : '#f6f7fa'
+    g.fillStyle = bg
     g.fillRect(-pad, -pad, w + 2 * pad, h + 2 * pad)
-    const samples = Math.max(60, Math.floor(w / 8))
+    const samples = Math.min(72, Math.max(36, Math.floor(w / 18)))
+    const shift = t * 0.05
+    g.lineWidth = 1
     for (let i = 0; i <= layers; i++) {
       const base = i / layers
-      const shift = t * 0.05
       g.beginPath()
       for (let s = 0; s <= samples; s++) {
         const fx = s / samples
@@ -188,9 +201,7 @@ function contour(g: CanvasRenderingContext2D, params: PatternSource): Draw2D {
         if (s === 0) g.moveTo(0, y)
         else g.lineTo(fx * w, y)
       }
-      const lit = dark ? 20 + (i / layers) * 22 : 62 - (i / layers) * 18
-      g.strokeStyle = `hsla(${(hue + i * 2) % 360},30%,${lit}%,${(0.25 + 0.2 * (i / layers)).toFixed(2)})`
-      g.lineWidth = 1
+      g.strokeStyle = styles[i]!
       g.stroke()
     }
   }
@@ -200,37 +211,37 @@ function meta(g: CanvasRenderingContext2D, params: PatternSource): Draw2D {
   const rng = createRng(params.seed)
   const dark = rng() < 0.5
   const baseHue = Math.round(rng() * 360)
-  const count = Math.round(5 + params.density * 11)
-  const blobs: { x: number; y: number; r: number; ax: number; ay: number; speed: number; phase: number; hue: number }[] = []
+  const count = Math.round(4 + params.density * 6)
+  const c2 = dark ? 'hsla(0,0%,0%,0)' : 'hsla(0,0%,100%,0)'
+  const blobs: { x: number; y: number; r: number; ax: number; ay: number; speed: number; phase: number; c0: string; c1: string }[] = []
   for (let i = 0; i < count; i++) {
+    const hue = (baseHue + rng() * 70) % 360
     blobs.push({
       x: 0.15 + rng() * 0.7, y: 0.15 + rng() * 0.7,
       r: (0.09 + rng() * 0.14) * params.scale,
       ax: 0.08 + rng() * 0.22, ay: 0.08 + rng() * 0.22,
       speed: 0.15 + rng() * 0.3,
       phase: rng() * Math.PI * 2,
-      hue: (baseHue + rng() * 70) % 360,
+      c0: dark ? `hsla(${hue},65%,58%,0.55)` : `hsla(${hue},55%,70%,0.5)`,
+      c1: dark ? `hsla(${hue},60%,45%,0.18)` : `hsla(${hue},50%,80%,0.2)`,
     })
   }
+  const bg = dark ? '#08090d' : '#f5f6f9'
+  const comp = dark ? 'lighter' : 'multiply'
   return (w, h, pad, frame) => {
     const t = frame * 0.03
-    g.fillStyle = dark ? '#08090d' : '#f5f6f9'
+    g.fillStyle = bg
     g.fillRect(-pad, -pad, w + 2 * pad, h + 2 * pad)
-    g.globalCompositeOperation = dark ? 'lighter' : 'multiply'
+    g.globalCompositeOperation = comp
+    const minSide = Math.min(w, h)
     for (const b of blobs) {
       const cx = (b.x + Math.sin(t * b.speed + b.phase) * b.ax) * w
       const cy = (b.y + Math.cos(t * b.speed * 0.83 + b.phase * 1.7) * b.ay) * h
-      const r = b.r * Math.min(w, h) * (0.9 + 0.2 * Math.sin(t * b.speed + b.phase))
+      const r = b.r * minSide * (0.9 + 0.2 * Math.sin(t * b.speed + b.phase))
       const rad = g.createRadialGradient(cx, cy, 0, cx, cy, r)
-      if (dark) {
-        rad.addColorStop(0, `hsla(${b.hue},65%,58%,0.55)`)
-        rad.addColorStop(0.7, `hsla(${b.hue},60%,45%,0.18)`)
-        rad.addColorStop(1, 'hsla(0,0%,0%,0)')
-      } else {
-        rad.addColorStop(0, `hsla(${b.hue},55%,70%,0.5)`)
-        rad.addColorStop(0.7, `hsla(${b.hue},50%,80%,0.2)`)
-        rad.addColorStop(1, 'hsla(0,0%,100%,0)')
-      }
+      rad.addColorStop(0, b.c0)
+      rad.addColorStop(0.7, b.c1)
+      rad.addColorStop(1, c2)
       g.fillStyle = rad
       g.beginPath()
       g.arc(cx, cy, r, 0, Math.PI * 2)
@@ -244,29 +255,31 @@ function waves(g: CanvasRenderingContext2D, params: PatternSource): Draw2D {
   const rng = createRng(params.seed)
   const dark = rng() < 0.5
   const hue = Math.round(rng() * 360)
-  const layers = Math.round(5 + params.density * 8)
-  const waves: { yBase: number; amp: number; freq: number; phase: number; speed: number; hue: number; sat: number; lit: number; alpha: number }[] = []
+  const layers = Math.round(4 + params.density * 6)
+  const waves: { yBase: number; amp: number; freq: number; phase: number; speed: number; style: string }[] = []
   for (let i = 0; i < layers; i++) {
+    const sat = Math.round(40 + rng() * 45)
+    const lit = dark ? Math.round(14 + (i / layers) * 32) : Math.round(72 - (i / layers) * 28)
+    const alpha = (0.22 + rng() * 0.32).toFixed(2)
     waves.push({
       yBase: 0.25 + (i / layers) * 0.55,
       amp: (25 + rng() * 45) * params.scale,
       freq: (0.006 + rng() * 0.01) / params.scale,
       phase: rng() * Math.PI * 2,
       speed: (0.3 + rng() * 0.7) * (rng() < 0.5 ? 1 : -1),
-      hue: (hue + i * 12) % 360,
-      sat: Math.round(40 + rng() * 45),
-      lit: dark ? Math.round(14 + (i / layers) * 32) : Math.round(72 - (i / layers) * 28),
-      alpha: 0.22 + rng() * 0.32,
+      style: `hsla(${(hue + i * 12) % 360},${sat}%,${lit}%,${alpha})`,
     })
   }
+  const bg = dark ? '#07080a' : '#f8f9fb'
   return (w, h, pad, frame) => {
     const t = frame * 0.032
-    g.fillStyle = dark ? '#07080a' : '#f8f9fb'
+    g.fillStyle = bg
     g.fillRect(-pad, -pad, w + 2 * pad, h + 2 * pad)
+    const step = Math.max(12, Math.floor(w / 90))
     for (const wave of waves) {
       g.beginPath()
       g.moveTo(0, h)
-      for (let x = 0; x <= w; x += Math.max(6, Math.floor(w / 180))) {
+      for (let x = 0; x <= w; x += step) {
         const y = h * wave.yBase
           + Math.sin(x * wave.freq + wave.phase + t * wave.speed) * wave.amp
           + Math.sin(x * wave.freq * 2.1 + wave.phase * 1.3 - t * wave.speed * 1.5) * wave.amp * 0.5
@@ -274,7 +287,7 @@ function waves(g: CanvasRenderingContext2D, params: PatternSource): Draw2D {
       }
       g.lineTo(w, h)
       g.closePath()
-      g.fillStyle = `hsla(${wave.hue},${wave.sat}%,${wave.lit}%,${wave.alpha.toFixed(2)})`
+      g.fillStyle = wave.style
       g.fill()
     }
   }
@@ -284,8 +297,8 @@ function poly(g: CanvasRenderingContext2D, params: PatternSource): Draw2D {
   const rng = createRng(params.seed)
   const dark = rng() < 0.5
   const hue = Math.round(rng() * 360)
-  const cols = Math.max(6, Math.round((10 + params.density * 20) / params.scale))
-  const rows = Math.max(6, Math.round(cols * 0.65))
+  const cols = Math.min(18, Math.max(6, Math.round((8 + params.density * 10) / params.scale)))
+  const rows = Math.max(5, Math.round(cols * 0.65))
   const points: { x: number; y: number; dx: number; dy: number; speed: number }[][] = []
   for (let y = 0; y <= rows; y++) {
     const row: { x: number; y: number; dx: number; dy: number; speed: number }[] = []
@@ -397,8 +410,8 @@ function shaderFragment(preset: ShaderSource['preset']): string {
       return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
     }
     float fbm(vec3 p) {
-      float v = 0.0, a = 0.5;
-      for (int i = 0; i < 5; i++) {
+      float v = 0.0, a = 0.55;
+      for (int i = 0; i < 3; i++) {
         v += a * snoise(p);
         p *= 2.0; a *= 0.5;
       }
@@ -412,7 +425,7 @@ function shaderFragment(preset: ShaderSource['preset']): string {
         float t = u_time;
         float n1 = fbm(vec3(uv * 2.5 * u_scale, t));
         float n2 = fbm(vec3(uv * 4.0 * u_scale + 7.0, t * 1.4));
-        float n3 = fbm(vec3(uv * 1.2 * u_scale - 3.0, t * 0.7));
+        float n3 = snoise(vec3(uv * 1.2 * u_scale - 3.0, t * 0.7));
         float bands = smoothstep(0.15, 0.85, 0.5 + 0.5 * sin((uv.y + n3 * 0.08) * 8.0 + n1 * 1.5));
         vec3 c1 = vec3(0.03, 0.08, 0.14);
         vec3 c2 = vec3(0.05, 0.28, 0.32);
@@ -435,7 +448,7 @@ function shaderFragment(preset: ShaderSource['preset']): string {
         float t = u_time * 0.8;
         float n = fbm(vec3(uv * 2.2 * u_scale, t));
         float n2 = fbm(vec3(uv * 5.0 * u_scale - 4.0, t * 0.65));
-        float n3 = fbm(vec3(uv * 0.9 * u_scale + 2.0, t * 0.4));
+        float n3 = snoise(vec3(uv * 0.9 * u_scale + 2.0, t * 0.4));
         vec3 c1 = vec3(0.02, 0.02, 0.08);
         vec3 c2 = vec3(0.12, 0.04, 0.22);
         vec3 c3 = vec3(0.32, 0.10, 0.35);
@@ -497,7 +510,7 @@ function shaderFragment(preset: ShaderSource['preset']): string {
       float t = u_time;
       float n = fbm(vec3(uv * 3.5 * u_scale, t));
       float n2 = fbm(vec3(uv * 9.0 * u_scale + 15.0, t * 1.6));
-      float n3 = fbm(vec3(uv * 1.5 * u_scale - 5.0, t * 0.5));
+      float n3 = snoise(vec3(uv * 1.5 * u_scale - 5.0, t * 0.5));
       vec3 c1 = vec3(0.06, 0.06, 0.08);
       vec3 c2 = vec3(0.16, 0.18, 0.22);
       vec3 c3 = vec3(0.30, 0.32, 0.36);
@@ -521,7 +534,7 @@ export function fallbackGradient(seed: number) {
 }
 export function shaderGenerator(canvas: HTMLCanvasElement, source: Extract<Source, { kind: 'shader' }>, lost: () => void) {
   let gl: WebGLRenderingContext | null
-  try { gl = canvas.getContext('webgl', { alpha: false, antialias: false }) }
+  try { gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' }) }
   catch { return undefined }
   if (!gl) return undefined
   const shaders: WebGLShader[] = []

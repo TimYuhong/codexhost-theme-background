@@ -1,18 +1,26 @@
 import type { Dispose, PageApi } from '../host-api.ts'
 import { DEFAULT, NATIVE_DEFAULT, scheduledConfig, STROKE_COLORS, SURFACES } from '../shared/config.ts'
-import type { ThemeConfig } from '../shared/config.ts'
+import type { Surface, ThemeConfig } from '../shared/config.ts'
 import { createMediaStore } from '../shared/media-db.ts'
 import { editSettings, openNotices, watchFocus } from '../shared/sync.ts'
+import { isDocumentHidden } from '../shared/visibility.ts'
 import { backgroundPage } from './background.ts'
 import { colorsPage } from './colors.ts'
+import { createIcon } from './icons.ts'
 import type { Key } from './i18n.ts'
 import { mediaPage } from './library.ts'
 import { profilesPage } from './profiles.ts'
 import { pageUi } from './ui.ts'
 import type { Ui } from './ui.ts'
 
-const TABS = ['colors', 'interface', 'font', 'background', 'profiles'] as const
+const TABS = ['profiles', 'background', 'colors', 'interface', 'font'] as const
 type Tab = typeof TABS[number]
+
+const OPACITY_PRESETS: readonly { id: 'airy' | 'balanced' | 'solid'; key: Key; values: Record<Surface, number> }[] = [
+  { id: 'airy', key: 'opacityAiry', values: { bg: 25, sidebar: 40, card: 60, input: 80, settings: 90 } },
+  { id: 'balanced', key: 'opacityBalanced', values: { bg: 50, sidebar: 60, card: 75, input: 85, settings: 90 } },
+  { id: 'solid', key: 'opacitySolid', values: { bg: 90, sidebar: 95, card: 95, input: 95, settings: 100 } },
+]
 
 export function mount(root: HTMLElement, api: PageApi): Dispose {
   if (api.signal.aborted) return () => {}
@@ -20,7 +28,7 @@ export function mount(root: HTMLElement, api: PageApi): Dispose {
   const page = doc.createElement('section')
   page.dataset.tbPage = ''
   root.append(page)
-  let initialized = false, tab: Tab = 'colors'
+  let initialized = false, tab: Tab = 'profiles'
   const system = win.matchMedia('(prefers-color-scheme: dark)')
   const systemScheme = () => system.matches ? 'dark' : 'light'
   const reduced = win.matchMedia('(prefers-reduced-transparency: reduce)')
@@ -41,19 +49,18 @@ export function mount(root: HTMLElement, api: PageApi): Dispose {
   const edit = (patch: Partial<ThemeConfig>) => editor.editMany(patch)
   const ui = pageUi(page, content, signal, api.locale, commit)
   const { make, text, on, button, label } = ui
-  const sidebar = make('aside', content, 'tb-nav')
-  const brand = make('div', sidebar, 'tb-brand')
-  make('span', brand, 'tb-brand-icon').setAttribute('aria-hidden', 'true')
-  text(make('strong', brand), 'title')
-  const tabs = make('div', sidebar, 'tb-tabs')
-  tabs.setAttribute('role', 'tablist'); label(tabs, 'title')
+  const topbar = make('div', content, 'tb-topbar')
+  const tabs = make('div', topbar, 'tb-tabs')
+  tabs.setAttribute('role', 'tablist')
+  tabs.setAttribute('aria-orientation', 'horizontal')
+  label(tabs, 'title')
+  const status = make('p', topbar, 'tb-status')
+  status.setAttribute('aria-live', 'polite'); status.setAttribute('aria-atomic', 'true')
   const main = make('main', content, 'tb-main')
   const header = make('header', main, 'tb-header')
   const heading = make('div', header)
   const title = make('h2', heading)
   const subtitle = make('p', heading, 'tb-hint')
-  const status = make('p', header, 'tb-status')
-  status.setAttribute('aria-live', 'polite'); status.setAttribute('aria-atomic', 'true')
   const sync = make('div', main, 'tb-actions tb-sync')
   const retry = button(sync, 'retry', () => editor.status === 'read-error' ? void editor.read() : commit())
   const accept = button(sync, 'remote', () => void editor.resolve(false))
@@ -81,24 +88,20 @@ export function mount(root: HTMLElement, api: PageApi): Dispose {
     const node = make('button', tabs)
     node.type = 'button'; node.id = `${panels[key].id}-tab`; node.dataset.tbNav = key
     node.setAttribute('role', 'tab'); node.setAttribute('aria-controls', panels[key].id)
-    make('span', node, 'tb-tab-icon').setAttribute('aria-hidden', 'true')
+    const icon = make('span', node, 'tb-tab-icon')
+    icon.setAttribute('aria-hidden', 'true')
+    icon.append(createIcon(doc, key, 16))
     text(make('span', node), key)
     on(node, 'click', () => switchTab(key))
     on(node, 'keydown', event => {
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 :
-        event.key === 'ArrowDown' || event.key === 'ArrowRight' ? (i + 1) % TABS.length :
-          event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : -1
+        event.key === 'ArrowRight' ? (i + 1) % TABS.length :
+          event.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : -1
       if (next < 0) return
       event.preventDefault(); switchTab(TABS[next]); tabButtons[next].focus()
     })
     return node
   })
-  const responsive = new ResizeObserver(([entry]) => {
-    const axis = entry.contentRect.width < 735 ? 'horizontal' : 'vertical'
-    page.dataset.tbAxis = axis
-    tabs.setAttribute('aria-orientation', axis)
-  })
-  responsive.observe(page)
   const message = make('div', page, 'tb-toast')
   message.hidden = true; message.setAttribute('role', 'status'); message.setAttribute('aria-live', 'polite')
   let toastTimer: number | undefined
@@ -175,13 +178,12 @@ export function mount(root: HTMLElement, api: PageApi): Dispose {
     render()
   })
   const scheduleTimer = win.setInterval(() => {
-    if (doc.visibilityState === 'visible' && editor.confirmed?.schedule.enabled) render()
+    if (!isDocumentHidden(doc) && editor.confirmed?.schedule.enabled) render()
   }, 30000)
   function dispose() {
     if (signal.aborted) return
     lifetime.abort()
     api.signal.removeEventListener('abort', dispose)
-    responsive.disconnect()
     editor.dispose(); notices.close(); media.close(); assetUrls.clear()
     offLocale(); offScheme(); offFocus()
     win.clearTimeout(toastTimer); win.clearInterval(scheduleTimer)
@@ -194,13 +196,40 @@ export function mount(root: HTMLElement, api: PageApi): Dispose {
 
 function interfacePage(ui: Ui, panel: HTMLElement, signal: AbortSignal, current: () => ThemeConfig,
   edit: (patch: Partial<ThemeConfig>) => void, save: () => void, locked: () => boolean, toast: (key: Key) => void) {
-  const { make, card, text, slider, check, select, on, input, button } = ui
+  const { make, card, text, slider, check, select, on, input, button, label } = ui
   const fields = make('fieldset', panel, 'tb-interface')
+  const quickCard = make('div', fields, 'tb-card tb-quick-bar')
+  text(make('h3', quickCard), 'opacityPresets')
+  const quickGroup = make('div', quickCard, 'tb-segments')
+  quickGroup.setAttribute('role', 'group')
+  label(quickGroup, 'opacityPresets')
+  const presetButtons = OPACITY_PRESETS.map(preset => {
+    const btn = button(quickGroup, preset.key, () => {
+      if (locked()) return
+      edit({ opacities: { ...preset.values }, respectReducedTransparency: false, activeProfile: null })
+      save()
+    })
+    btn.dataset.tbOpacityPreset = preset.id
+    return { preset, btn }
+  })
   const grid = make('div', fields, 'tb-surface-grid')
-  const controls = SURFACES.map(part => {
+  const surfaceControls = SURFACES.map(part => {
     const tile = card(grid, part, 'tb-surface-card')
     const alpha = slider(tile, 'surfaceOpacity', 0, 100, 5, value => edit({ opacities: { ...current().opacities, [part]: value }, respectReducedTransparency: false, activeProfile: null }))
     const frost = slider(tile, 'frost', 0, 40, 1, value => edit({ blurs: { ...current().blurs, [part]: value }, respectReducedTransparency: false, activeProfile: null }))
+    return { alpha, frost }
+  })
+  const strokeDetails = make('details', fields, 'tb-card tb-disclosure')
+  strokeDetails.dataset.tbStrokeDisclosure = ''
+  const strokeSummary = make('summary', strokeDetails, 'tb-disclosure-summary')
+  text(make('span', strokeSummary), 'advancedStrokes')
+  const strokeBadge = make('span', strokeSummary, 'tb-count-badge')
+  strokeBadge.dataset.tbStrokeCount = '0'
+  strokeBadge.hidden = true
+  text(make('p', strokeDetails, 'tb-hint'), 'advancedStrokesHint')
+  const strokeGrid = make('div', strokeDetails, 'tb-surface-grid tb-stroke-grid')
+  const strokeControls = SURFACES.map(part => {
+    const tile = card(strokeGrid, part, 'tb-surface-card tb-stroke-card')
     const changeStroke = (patch: Partial<ThemeConfig['strokes'][typeof part]>) => edit({
       strokes: { ...current().strokes, [part]: { ...current().strokes[part], ...patch } }, activeProfile: null,
     })
@@ -211,7 +240,11 @@ function interfacePage(ui: Ui, panel: HTMLElement, signal: AbortSignal, current:
     on(strokeColor, 'change', () => { changeStroke({ color: strokeColor.value as typeof STROKE_COLORS[number] }); save() })
     on(custom, 'input', () => changeStroke({ customColor: custom.value }))
     on(custom, 'change', save)
-    return { alpha, frost, width, strokeColor, custom }
+    return { width, strokeColor, custom }
+  })
+  let userToggledStroke = false, syncingStrokeOpen = false
+  on(strokeDetails, 'toggle', () => {
+    if (!syncingStrokeOpen) userToggledStroke = true
   })
   const policy = card(fields)
   const respect = check(policy, 'reduced', value => edit({ respectReducedTransparency: value }))
@@ -224,11 +257,28 @@ function interfacePage(ui: Ui, panel: HTMLElement, signal: AbortSignal, current:
   })
   return (draft: ThemeConfig, readOnly: boolean) => {
     fields.disabled = readOnly; respect.checked = draft.respectReducedTransparency
+    for (const { preset, btn } of presetButtons) {
+      const matched = SURFACES.every(part => draft.opacities[part] === preset.values[part])
+      btn.setAttribute('aria-pressed', String(matched))
+    }
+    let activeStrokes = 0
     SURFACES.forEach((part, i) => {
-      const { alpha, frost, width, strokeColor, custom } = controls[i], stroke = draft.strokes[part]
+      const { alpha, frost } = surfaceControls[i]
+      const { width, strokeColor, custom } = strokeControls[i], stroke = draft.strokes[part]
+      if (stroke.width > 0) activeStrokes++
       alpha.set(draft.opacities[part]); frost.set(draft.blurs[part]); width.set(stroke.width)
       strokeColor.value = stroke.color
       custom.value = stroke.customColor; custom.parentElement!.hidden = stroke.color !== 'custom'
     })
+    strokeBadge.hidden = activeStrokes === 0
+    strokeBadge.dataset.tbStrokeCount = String(activeStrokes)
+    strokeBadge.textContent = activeStrokes ? ui.t('activeCount').replace('{n}', String(activeStrokes)) : ''
+    if (activeStrokes === 0) {
+      userToggledStroke = false
+    } else if (!userToggledStroke && !strokeDetails.open) {
+      syncingStrokeOpen = true
+      strokeDetails.open = true
+      syncingStrokeOpen = false
+    }
   }
 }
