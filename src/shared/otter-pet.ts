@@ -17,7 +17,6 @@ const IDLE_SPAN_MS = 7000
  * 3x3 orbital dot-matrix and completion mark adapted for zero-dependency Vanilla TS/CSS from
  * DavidHDev/react-bits (commit e12c22192ac7b4b452c5e2feb9b586d74765d696, MIT + Commons Clause):
  * - src/ts-tailwind/Micro/LatticeLoader/LatticeLoader.tsx (orbit 3x3 pattern & done checkmark cells)
- * - src/ts-tailwind/Micro/ThoughtLine/ThoughtLine.tsx (100deg text shimmer & stacked settle transition)
  */
 const LATTICE_ORBIT_3: readonly (number | null)[] = [0, 1, 2, 7, null, 3, 6, 5, 4]
 const LATTICE_DONE_3 = new Set([2, 3, 5, 7])
@@ -72,11 +71,6 @@ export function parseHostElapsedMs(text: string | null | undefined): number | un
   if (m) { total += Number(m[1]) * 60; matched = true }
   if (s) { total += Number(s[1]); matched = true }
   return matched ? total * 1000 : undefined
-}
-
-function isZhDoc(doc: Document): boolean {
-  const lang = (doc.documentElement?.lang || doc.defaultView?.navigator?.language || '').toLowerCase()
-  return lang.startsWith('zh')
 }
 
 function el<K extends keyof SVGElementTagNameMap>(
@@ -372,7 +366,7 @@ export function createOtterPet(
     const svg = buildOtterSvg(doc)
     stage.append(svg)
 
-    // Bubbling thought banner beside the otter: LatticeLoader 3x3 pixel matrix + ThoughtLine shimmer & clock
+    // Compact bubbling timer beside the otter: LatticeLoader 3x3 pixel matrix + tabular clock
     const bubble = doc.createElement('div')
     bubble.className = 'tb-otter-bubble'
     bubble.hidden = true
@@ -396,18 +390,10 @@ export function createOtterPet(
     })
     lattice.append(latticeRun, latticeMark)
 
-    const labelStack = doc.createElement('span')
-    labelStack.className = 'tb-otter-label-stack'
-    const workLabel = doc.createElement('span')
-    workLabel.className = 'tb-otter-label tb-otter-label-work'
-    const doneLabel = doc.createElement('span')
-    doneLabel.className = 'tb-otter-label tb-otter-label-done'
-    labelStack.append(workLabel, doneLabel)
-
     const clock = doc.createElement('span')
     clock.className = 'tb-otter-time'
     clock.textContent = '0.0s'
-    pill.append(lattice, labelStack, clock)
+    pill.append(lattice, clock)
 
     const trailMd = doc.createElement('span')
     trailMd.className = 'tb-otter-trail tb-otter-trail-md'
@@ -493,12 +479,7 @@ export function createOtterPet(
     }
 
     const showBubble = (state: 'working' | 'done') => {
-      const zh = isZhDoc(doc)
       bubble.dataset.tbBubbleState = state
-      workLabel.textContent = zh ? '思考中' : 'Thinking…'
-      doneLabel.textContent = zh ? '已完成' : 'Done in'
-      workLabel.toggleAttribute('data-active', state === 'working')
-      doneLabel.toggleAttribute('data-active', state === 'done')
       renderClock()
       bubble.hidden = false
     }

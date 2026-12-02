@@ -714,7 +714,7 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
 [data-composer-seat] [data-queue-dock] > .tb-otter-pet,
 [data-composer-seat] [data-testid="todo-panel"] > .tb-otter-pet {
   position: absolute;
-  right: 26px;
+  right: 18px;
   bottom: calc(100% - 8px);
   width: 68px;
   height: 46px;
@@ -883,7 +883,7 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
 }
 .tb-otter-pet .tb-otter-bubble {
   position: absolute;
-  right: calc(100% + 10px);
+  right: calc(100% + 8px);
   bottom: 13px;
   display: inline-flex;
   align-items: center;
@@ -902,10 +902,10 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
   --ll-peak: 1;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
+  gap: 6px;
+  padding: 4px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.2;
   color: var(--tl-color);
   background: color-mix(in srgb, var(--tb-surface, var(--dsw-alias-bg-layer-2, Canvas)) 94%, transparent);
@@ -971,52 +971,17 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
 .tb-otter-pet .tb-otter-lattice-mark .tb-otter-cell-done {
   opacity: var(--ll-peak);
 }
-/* ThoughtLine stacked shimmer label */
-.tb-otter-pet .tb-otter-label-stack {
-  display: inline-grid;
-  align-items: center;
-}
-.tb-otter-pet .tb-otter-label {
-  grid-area: 1 / 1;
-  width: max-content;
-  font-weight: 550;
-  opacity: 0;
-  transform: translateY(2px);
-  transition: opacity 260ms cubic-bezier(0.23, 1, 0.32, 1), transform 260ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-.tb-otter-pet .tb-otter-label[data-active] {
-  opacity: 1;
-  transform: none;
-}
-.tb-otter-pet .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-label-work[data-active] {
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  -webkit-background-clip: text;
-  background-image: linear-gradient(
-    100deg,
-    color-mix(in srgb, var(--tl-color) 66%, transparent) 30%,
-    var(--tl-color) 50%,
-    color-mix(in srgb, var(--tl-color) 66%, transparent) 70%
-  );
-  background-size: 250% 100%;
-  background-position: 125% 0;
-  animation: tb-otter-shimmer 1.8s linear infinite;
-}
-.tb-otter-pet .tb-otter-label-done[data-active] {
-  color: var(--tb-muted, var(--dsw-alias-label-secondary, GrayText));
-}
 .tb-otter-pet .tb-otter-time {
   font-family: ui-monospace, Consolas, monospace;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  min-width: 4ch;
+  min-width: 3.5ch;
   text-align: right;
-  opacity: 0.78;
+  opacity: 0.9;
   transition: opacity 260ms ease;
 }
 .tb-otter-pet .tb-otter-bubble[data-tb-bubble-state="done"] .tb-otter-time {
-  opacity: 0.92;
+  opacity: 1;
 }
 .tb-otter-pet .tb-otter-trail {
   position: absolute;
@@ -1029,14 +994,14 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
 .tb-otter-pet .tb-otter-trail-md {
   width: 6px;
   height: 6px;
-  right: -7px;
+  right: -6px;
   bottom: 4px;
   animation: tb-otter-trail-pop 220ms cubic-bezier(0.22, 1.3, 0.36, 1) 45ms both;
 }
 .tb-otter-pet .tb-otter-trail-sm {
   width: 4px;
   height: 4px;
-  right: -12px;
+  right: -10px;
   bottom: 0;
   animation: tb-otter-trail-pop 200ms cubic-bezier(0.22, 1.3, 0.36, 1) both;
 }
@@ -1155,24 +1120,15 @@ html[data-codexhost-window-hidden] .tb-otter-pet * {
   18%, 42% { opacity: var(--ll-peak); }
   62% { opacity: var(--ll-idle); }
 }
-@keyframes tb-otter-shimmer {
-  to { background-position: -125% 0; }
-}
 @media (prefers-reduced-motion: reduce) {
   .tb-otter-pet,
   .tb-otter-pet * { animation: none !important; transition: none !important; }
-  .tb-otter-pet .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-label-work[data-active] {
-    color: var(--tl-color);
-    -webkit-text-fill-color: currentColor;
-    background-image: none;
-  }
 }
 @media (max-width: 420px) {
   [data-composer-card] > .tb-otter-pet,
   [data-composer-top-bar] > .tb-otter-pet,
   [data-composer-seat] [data-queue-dock] > .tb-otter-pet,
-  [data-composer-seat] [data-testid="todo-panel"] > .tb-otter-pet { width: 54px; height: 38px; right: 14px; bottom: calc(100% - 8px); }
+  [data-composer-seat] [data-testid="todo-panel"] > .tb-otter-pet { width: 54px; height: 38px; right: 12px; bottom: calc(100% - 8px); }
   .tb-otter-pet .tb-otter-bubble { right: calc(100% + 7px); bottom: 10px; }
-  .tb-otter-pet .tb-otter-pill { padding: 3px 8px; gap: 5px; font-size: 11px; }
-  .tb-otter-pet .tb-otter-label-stack { display: none; }
+  .tb-otter-pet .tb-otter-pill { padding: 3px 7px; gap: 5px; font-size: 10.5px; }
 }

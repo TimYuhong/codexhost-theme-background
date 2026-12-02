@@ -692,9 +692,9 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     const box = composer.children[0]
     const bubble = box.children[3]
     const pill = bubble.children[0]
-    const lattice = pill.children[0], labelStack = pill.children[1], clock = pill.children[2]
+    assert.equal(pill.children.length, 2)
+    const lattice = pill.children[0], clock = pill.children[1]
     const latticeRun = lattice.children[0], latticeMark = lattice.children[1]
-    const workLabel = labelStack.children[0], doneLabel = labelStack.children[1]
     assert.equal(bubble.hidden, true)
     assert.equal(intervals.size, 0)
     // Verify LatticeLoader 3x3 pixel matrix (8 lit orbital cells + 1 center hole; 4 pixel checkmark cells)
@@ -709,15 +709,12 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
       [2, 3, 5, 7],
     )
 
-    // Task begins (already 83s in on host) -> working mood + bubble + live decisecond clock
+    // Task begins (already 83s in on host) -> working mood + compact lattice/clock bubble
     activity = { active: true, sessionKey: 's1', elapsedMs: 83000 }
     pet.sync(true)
     assert.equal(box.dataset.tbPetMood, 'working')
     assert.equal(bubble.hidden, false)
     assert.equal(bubble.dataset.tbBubbleState, 'working')
-    assert.equal(workLabel.attrs.has('data-active'), true)
-    assert.equal(doneLabel.attrs.has('data-active'), false)
-    assert.equal(workLabel.textContent, '思考中')
     assert.equal(clock.textContent, '1m 23.0s')
     assert.equal(intervals.size, 1)
     assert.equal([...intervals.values()][0].ms, 100)
@@ -755,9 +752,9 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     const dockPill = dockBubble.children[0]
     assert.equal(dockBox.dataset.tbPetMood, 'working')
     assert.equal(dockBubble.hidden, false)
-    assert.equal(dockPill.children[2].textContent, '1m 30.0s')
+    assert.equal(dockPill.children[1].textContent, '1m 30.0s')
 
-    // Task completes -> celebrate mood + LatticeLoader checkmark morph + ThoughtLine settle -> hides after hold timeout
+    // Task completes -> celebrate mood + LatticeLoader checkmark morph -> hides after hold timeout
     now += 3000
     activity = { active: false, sessionKey: 's1' }
     pet.sync(true)
@@ -765,10 +762,7 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     assert.equal(dockBox.dataset.tbPetMood, 'celebrate')
     assert.equal(dockBubble.hidden, false)
     assert.equal(dockBubble.dataset.tbBubbleState, 'done')
-    assert.equal(dockPill.children[1].children[0].attrs.has('data-active'), false)
-    assert.equal(dockPill.children[1].children[1].attrs.has('data-active'), true)
-    assert.equal(dockPill.children[1].children[1].textContent, '已完成')
-    assert.equal(dockPill.children[2].textContent, '1m 33.0s')
+    assert.equal(dockPill.children[1].textContent, '1m 33.0s')
     for (const [id, item] of [...timeouts]) { if (item.ms === 1800) { timeouts.delete(id); item.fn() } }
     assert.equal(dockBubble.hidden, true)
 
