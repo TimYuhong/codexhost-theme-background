@@ -381,7 +381,7 @@ html[data-windows-titlebar] body[data-cx-ext-theme-background-s-bg] [data-cx-reg
   background: var(--tb-sidebar);
 }
 html body[data-cx-ext-theme-background-s-bg] [data-cx-region="app"] > div:not([data-phone-drawer], [data-shell-overlay], .tb-web-layer),
-html body[data-cx-ext-theme-background-s-bg] [data-phase]:has([data-conversation-content]):not([data-cx-region="conversation"]),
+html body[data-cx-ext-theme-background-s-bg] [data-cx-ext-theme-background-conversation-shell],
 html body[data-cx-ext-theme-background-s-bg] [data-conversation-content][data-conversation-region="chat"],
 html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"],
 html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"] [data-cx-region="topbar"]:not([data-shell-overlay] *) {
@@ -399,10 +399,10 @@ html body[data-cx-ext-theme-background-s-bg] [data-web-extensions] > div:has(> n
 html body[data-cx-ext-theme-background-s-bg] [data-web-extensions] > div:has(> nav[role="tablist"])::after {
   background: none;
 }
-html body[data-cx-ext-theme-background-s-bg] [data-cx-region="app"] > div:has([data-host-extension-page="theme-background"]) {
+html body[data-cx-ext-theme-background-s-bg] [data-cx-region="app"] > div[data-cx-ext-theme-background-page-column] {
   background: var(--tb-canvas);
 }
-html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="app"] > :has([data-cx-region="sidebar"]):not([data-phone-drawer], [data-shell-overlay]),
+html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="app"] > [data-cx-ext-theme-background-sidebar-column]:not([data-phone-drawer], [data-shell-overlay]),
 html body[data-cx-ext-theme-background-s-sidebar] [data-slot="sidebar"] > div,
 html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"]:not([data-phone-drawer] *, [data-shell-overlay] *) {
   background: transparent;
@@ -435,10 +435,12 @@ html body[data-cx-ext-theme-background-s-input] [data-composer-card]::before {
 html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"]::before {
   background: color-mix(in srgb, var(--tb-canvas) var(--tb-p-bg), transparent);
   backdrop-filter: var(--tb-b-bg, none);
+  transform: translateZ(0);
 }
 html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"]:not([data-phone-drawer] *, [data-shell-overlay] *)::before {
   background: color-mix(in srgb, var(--tb-sidebar) var(--tb-p-sidebar), transparent);
   backdrop-filter: var(--tb-b-sidebar, none);
+  transform: translateZ(0);
 }
 html body[data-cx-ext-theme-background-backdrop] [data-cx-region="conversation"][data-phase="hero"] [data-conversation-scroll],
 html body[data-cx-ext-theme-background-backdrop] [data-conversation-content][data-content-phase="hero"] > [data-conversation-scroll] {
@@ -854,7 +856,7 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
 }
 .tb-otter-pet[data-tb-pet-mood="working"] .tb-otter-gem,
 .tb-otter-pet[data-tb-pet-mood="working"] .tb-otter-keyglow {
-  animation: tb-otter-screen-pulse 1.4s ease-in-out infinite;
+  animation: tb-otter-screen-pulse 1.4s steps(2, end) infinite;
 }
 .tb-otter-pet[data-tb-pet-mood="peek"] .tb-otter-stage {
   animation: tb-otter-peek 0.52s steps(2, end) 1;
@@ -894,6 +896,8 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
   animation: tb-otter-bubble-in 260ms cubic-bezier(0.22, 1.28, 0.36, 1) both, tb-otter-bubble-float 3.2s ease-in-out 260ms infinite;
 }
 .tb-otter-pet .tb-otter-bubble[hidden] { display: none; }
+html:not([data-codexhost-window-hidden]) .tb-otter-pet:not([data-tb-pet-hidden]) .tb-otter-bubble:not([hidden])[data-tb-bubble-state="working"] { will-change: transform; }
+html:not([data-codexhost-window-hidden]) .tb-otter-pet:not([data-tb-pet-hidden]) .tb-otter-bubble:not([hidden])[data-tb-bubble-state="working"] .tb-otter-cell-lit { will-change: opacity; }
 .tb-otter-pet .tb-otter-pill {
   --tl-color: var(--tb-text, var(--dsw-alias-label-primary, CanvasText));
   --ll-color: var(--tb-accent, var(--dsw-alias-button-primary-fill, #19a785));
@@ -1123,6 +1127,7 @@ html[data-codexhost-window-hidden] .tb-otter-pet * {
 @media (prefers-reduced-motion: reduce) {
   .tb-otter-pet,
   .tb-otter-pet * { animation: none !important; transition: none !important; }
+  .tb-otter-pet :is(.tb-otter-bubble, .tb-otter-cell-lit) { will-change: auto !important; }
 }
 @media (max-width: 420px) {
   [data-composer-card] > .tb-otter-pet,

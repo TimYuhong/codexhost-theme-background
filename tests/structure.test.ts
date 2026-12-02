@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import vm from 'node:vm'
+import { build } from 'esbuild'
+import { DEFAULT } from '../src/shared/config.ts'
+
+// Exercise the real entry points/observers; isolate rendering, storage and the separately tested pet.
+class El {
+  attrs = new Map<string, string>()
+  children: El[] = []
+  parentElement: El | null = null
+  style: Record<string, string> = {}
+  className = ''
+  classList = { add: (_name: string) => {} }
+  textContent = ''
+  shadowRoot?: { adoptedStyleSheets: unknown[] }
+  queries = 0
+  closestCalls = 0
+  tagName: string
+  constructor(tagName = 'DIV', attributes: Record<string, string> = {}) {
+    this.tagName = tagName
+    for (const [key, value] of Object.entries(attributes)) this.attrs.set(key, value)
+  }
+  get id() { return this.getAttribute('id') ?? '' }
+  get nodeType() { return 1 }
+  get isConnected(): boolean { return this.tagName === 'HTML' || !!this.parentElement?.isConnected }
+  get lastElementChild(): El | null { return this.children.at(-1) ?? null }
+  get previousElementSibling(): El | null {
+    const siblings = this.parentElement?.children ?? []
+    return siblings[siblings.indexOf(this) - 1] ?? null
+  }
+  hasAttribute(name: string) { return this.attrs.has(name) }
+  getAttribute(name: string) { return this.attrs.get(name) ?? null }
+  setAttribute(name: string, value: string) { this.attrs.set(name, value) }
+  removeAttribute(name: string) { this.attrs.delete(name) }
+  append(...nodes: El[]) { for (const node of nodes) { node.remove(); node.parentElement = this; this.children.push(node) } }
+  prepend(node: El) { node.remove(); node.parentElement = this; this.children.unshift(node) }
+  remove() {
+    const siblings = this.parentElement?.children
+    if (siblings) siblings.splice(siblings.indexOf(this), 1)
+    this.parentElement = null
+  }
+  contains(node: El): boolean { return node === this || !!node.parentElement && this.contains(node.parentElement) }
+  matches(selector: string): boolean {
+    return selector.split(',').some(rule => {
+      if (rule.includes(':')) return false
+      const parts = rule.trim().split(/\s+/)
+      const own = parts.pop()!
+      const tag = /^[a-z]+/i.exec(own)?.[0]
+      if (tag && tag.toUpperCase() !== this.tagName) return false
+      const attrs = [...own.matchAll(/\[([^=\]]+)(?:="([^"]*)")?\]/g)]
+      if (!attrs.length && !tag) return false
+      if (!attrs.every(([, key, value]) => this.hasAttribute(key!) && (value === undefined || this.getAttribute(key!) === value))) return false
+      if (!parts.length) return true
+      for (let parent = this.parentElement; parent; parent = parent.parentElement) if (parent.matches(parts.join(' '))) return true
+      return false
+    })
+  }
+  all(): El[] { return this.children.flatMap(child => [child, ...child.all()]) }
+  querySelector(selector: string): El | null {
+    this.queries++
+    assert.ok(!this.hasAttribute('data-stream-leaf'), 'never scan a streaming message subtree')
+    return this.all().find(el => el.matches(selector)) ?? null
+  }
+  querySelectorAll(selector: string) { this.queries++; return this.all().filter(el => el.matches(selector)) }
+  closest(selector: string): El | null {
+    this.closestCalls++
+    assert.ok(!this.hasAttribute('data-stream-leaf'), 'never climb streaming message ancestors')
+    return this.matches(selector) ? this : this.parentElement?.closest(selector) ?? null
+  }
+}
+
+for (const { target, hasFlow } of [{ target: 'web', hasFlow: true }, { target: 'desktop', hasFlow: true }, { target: 'desktop', hasFlow: false }] as const) test(`${target} observers (flow=${hasFlow}) ignore 200 streamed subtrees, retain activity/dock/layout events and clean marks`, async () => {
+  const el = (attrs: Record<string, string> = {}, tag = 'DIV') => new El(tag, attrs)
+  const root = el({}, 'HTML'), body = el({}, 'BODY'), app = el({ 'data-cx-region': 'app', 'id': 'root' })
+  Object.assign(root, { dataset: { theme: 'dark' } })
+  const frame = el({ 'data-app-shell-frame': '' }), main = el({ 'data-app-shell-main-surface': '' })
+  const backing = el({ 'data-app-shell-surface-backing': '' }), nav = el({ 'data-app-navigation-rail': '' }, 'NAV')
+  const sidebarCol = el(), sidebar = el({ 'data-cx-region': 'sidebar' }), center = el()
+  const phase = el({ 'data-phase': 'active' }), slot = el(), session = el({ 'data-conversation-content': '', 'data-conversation-session': 's1', 'data-app-shell-active-page': 'true', 'data-thread-id': 's1' })
+  const flow = el(hasFlow ? { 'data-chat-flow': '' } : {}), running = el({ 'data-chat-running': '' })
+  const seat = el({ 'data-composer-seat': '', 'data-codex-composer-root': '' }), composer = el({ 'data-composer-card': '', 'data-composer-surface-variant': 'chat' })
+  root.append(body); body.append(app); app.append(frame); frame.append(nav, main); main.append(backing, sidebarCol, center)
+  // Web columns are direct app children; Desktop's shell owns the same chat subtree.
+  if (target === 'web') app.append(sidebarCol, center)
+  sidebarCol.append(sidebar); center.append(phase); phase.append(slot); slot.append(session); session.append(flow, seat); seat.append(composer); flow.append(running)
+  const observers: { callback: (records: unknown[]) => void; targets: { node: unknown; options: MutationObserverInit }[] }[] = []
+  class Observer {
+    targets: { node: unknown; options: MutationObserverInit }[] = []
+    callback: (records: unknown[]) => void
+    constructor(callback: (records: unknown[]) => void) { this.callback = callback; observers.push(this) }
+    observe(node: unknown, options: MutationObserverInit) { this.targets.push({ node, options }) }
+    disconnect() { this.targets = [] }
+  }
+  const win = Object.assign(new EventTarget(), { matchMedia: () => Object.assign(new EventTarget(), { matches: false }) })
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: root, body, defaultView: win,
+    querySelector: (selector: string) => root.querySelector(selector), querySelectorAll: (selector: string) => root.querySelectorAll(selector),
+    createElement: (tag: string) => el({}, tag.toUpperCase()),
+  })
+  const stats = { config: { ...DEFAULT, schemeOverride: 'dark' }, effective: 0, updates: 0, applies: 0, petSync: 0,
+    activity: {} as { active: boolean; sessionKey?: string }, detect: (() => ({})) as () => { active: boolean; sessionKey?: string } }
+  const stubs: Record<string, string> = {
+    'effects.ts': `export const createEffects = () => ({ effective() { __tbTest.effective++; return __tbTest.config }, fontReady: false, adopt() {}, notice() {}, focus() {}, dispose() {} })`,
+    'media-db.ts': `export const createMediaStore = () => ({ close() {} })`,
+    'backdrop-layer.ts': `export const createBackdrop = () => ({ update() { __tbTest.updates++ }, setVisible() {}, dispose() {} })`,
+    'sync.ts': `export const equal = (a,b) => a === b; export const openNotices = () => ({ close() {} }); export const watchFocus = () => () => {}; export const readSettings = () => ({ read: async () => {}, dispose() {} })`,
+    'otter-pet.ts': `export const parseHostElapsedMs = () => undefined; export function createOtterPet(doc, selectors, mount, input, options) { let host; __tbTest.detect = options.detectActivity; return { sync() { __tbTest.petSync++; host = doc.querySelector(input); __tbTest.activity = options.detectActivity() }, isHealthy: () => !!host?.isConnected, hasLostHost: () => !!host && !host.isConnected, dispose() {} } }`,
+    'chrome.ts': `export const DARK_ATTR='data-ds-dark-theme', THEME_SOURCE='data-ds-theme-source'; export const createWindowChrome = () => ({ update() {}, dispose() {} })`,
+  }
+  const built = await build({ entryPoints: [`src/${target}/index.ts`], bundle: true, write: false, format: 'iife', globalName: 'extension', loader: { '.css': 'text' },
+    plugins: [{ name: 'fixture', setup(builder) {
+      builder.onLoad({ filter: /\.ts$/ }, args => {
+        const stub = stubs[args.path.split(/[\\/]/).at(-1)!]
+        if (stub) return { contents: stub, loader: 'ts' }
+        if (args.path === resolve(`src/${target}/index.ts`)) return { contents: readFileSync(args.path, 'utf8').replace('function applyMarks() {', 'function applyMarks() { __tbTest.applies++;'), loader: 'ts', resolveDir: resolve(`src/${target}`) }
+        return undefined
+      })
+    } }],
+  })
+  let desktopActivate: (api: unknown) => () => void = () => () => {}
+  const scope = vm.createContext({ document: doc, Element: El, MutationObserver: Observer, AbortController, queueMicrotask,
+    CSSStyleSheet: class { replaceSync() {} }, __tbTest: stats, define: (entry: { activate: typeof desktopActivate }) => { desktopActivate = entry.activate } })
+  vm.runInContext(built.outputFiles[0]!.text, scope)
+  const prefix = target === 'web' ? 'data-cx-ext-theme-background-' : 'data-cx-theme-background-'
+  const signal = new AbortController()
+  const api = { signal: signal.signal, assets: {}, storage: {}, dom: {
+    mark: (node: El, name: string) => { assert.match(name, /^[a-z][a-z0-9-]{0,31}$/); node.setAttribute(prefix + name, '') },
+    unmark: (node: El, name: string) => node.removeAttribute(prefix + name),
+    mount(node: El | string, parent: El | string) {
+      if (target === 'web') {
+        const container = el(), host = node === 'app' ? app : node as El
+        if (parent === 'prepend') host.prepend(container); else host.append(container)
+        return { container, dispose() { container.remove() } }
+      }
+      ;(parent as El).prepend(node as El)
+    },
+  } }
+  const dispose = target === 'web' ? scope.extension.activate(api) as () => void : desktopActivate(api)
+  const emit = (node: El, addedNodes: El[] = [], removedNodes: El[] = [], attributeName?: string) => {
+    for (const observer of observers) if (observer.targets.some(({ node: watched, options }) =>
+      (watched === doc || watched === node) && (attributeName ? options.attributes && options.attributeFilter?.includes(attributeName) : options.childList))) {
+      observer.callback([{ target: node, addedNodes, removedNodes, type: attributeName ? 'attributes' : 'childList', attributeName }])
+    }
+  }
+  assert.equal(stats.activity.active, true)
+  const before = { updates: stats.updates, applies: stats.applies, effective: stats.effective, sync: stats.petSync }
+  for (let i = 0; i < 200; i++) {
+    const message = el({ 'data-stream-leaf': '' }), p = el({ 'data-stream-leaf': '' }, 'P'), span = el({}, 'SPAN')
+    message.append(p); p.append(span); flow.append(message); emit(flow, [message])
+    const fragment = el({ 'data-stream-leaf': '' }); p.append(fragment); emit(p, [fragment])
+    assert.equal(message.queries + p.queries + message.closestCalls + p.closestCalls, 0)
+  }
+  assert.deepEqual({ updates: stats.updates, applies: stats.applies, effective: stats.effective, sync: stats.petSync }, before)
+  const documentScans = root.queries
+  for (let i = 0; i < 200; i++) assert.equal(stats.detect().active, true)
+  assert.equal(root.queries, documentScans, 'cached activity probes never scan the document')
+  running.remove(); emit(flow, [], [running]); assert.equal(stats.activity.active, false)
+  flow.append(running); emit(flow, [running]); assert.equal(stats.activity.active, true)
+  session.setAttribute('data-conversation-session', 's2'); session.setAttribute('data-thread-id', 's2')
+  emit(session, [], [], target === 'web' ? 'data-conversation-session' : 'data-thread-id')
+  assert.equal(stats.activity.sessionKey, 's2')
+  const syncs = stats.petSync, dock = el({ 'data-queue-dock': '', 'data-composer-rail': '' })
+  seat.append(dock); emit(seat, [dock]); assert.ok(stats.petSync > syncs)
+  if (target === 'desktop') {
+    for (const name of ['shell-backing', 'shell-main', 'main-backing']) assert.ok(root.hasAttribute(prefix + name))
+    const settings = el({ 'data-codexhost-settings-shell': '' }), wrapper = el()
+    settings.shadowRoot = { adoptedStyleSheets: [] }; wrapper.append(settings); body.append(wrapper); emit(body, [wrapper])
+    assert.equal(settings.shadowRoot.adoptedStyleSheets.length, 1)
+    nav.setAttribute('data-codexhost-settings-open', ''); emit(nav, [], [], 'data-codexhost-settings-open')
+    assert.ok(root.hasAttribute(prefix + 'settings-open'))
+    wrapper.remove(); emit(body, [], [wrapper]); assert.equal(settings.shadowRoot.adoptedStyleSheets.length, 0)
+    nav.removeAttribute('data-codexhost-settings-open'); emit(nav, [], [], 'data-codexhost-settings-open')
+    assert.ok(!root.hasAttribute(prefix + 'settings-open'))
+    backing.remove(); emit(main, [], [backing]); assert.ok(!root.hasAttribute(prefix + 'main-backing'))
+    const nextPage = el({ 'data-app-shell-active-page': 'false', 'data-thread-id': 's3' }), nextFlow = el({ 'data-chat-flow': '' })
+    nextPage.append(nextFlow); center.append(nextPage)
+    session.setAttribute('data-app-shell-active-page', 'false'); nextPage.setAttribute('data-app-shell-active-page', 'true')
+    emit(nextPage, [], [], 'data-app-shell-active-page')
+    assert.deepEqual({ ...stats.activity }, { active: false, sessionKey: 's3' }, 'connected inactive pages cannot keep the old running state alive')
+  } else {
+    assert.ok(sidebarCol.hasAttribute(prefix + 'sidebar-column'))
+    assert.ok(phase.hasAttribute(prefix + 'conversation-shell'), 'phase mark survives nested slot wrappers')
+    const page = el({ 'data-host-extension-page': 'theme-background' }); center.append(page); emit(center, [page])
+    assert.ok(center.hasAttribute(prefix + 'page-column'))
+    page.setAttribute('data-host-extension-page', 'other'); emit(page, [], [], 'data-host-extension-page')
+    assert.ok(!center.hasAttribute(prefix + 'page-column'))
+    page.setAttribute('data-host-extension-page', 'theme-background'); emit(page, [], [], 'data-host-extension-page')
+    assert.ok(center.hasAttribute(prefix + 'page-column'))
+    page.remove(); emit(center, [], [page]); assert.ok(!center.hasAttribute(prefix + 'page-column'))
+    phase.removeAttribute('data-phase'); emit(phase, [], [], 'data-phase')
+    assert.ok(!phase.hasAttribute(prefix + 'conversation-shell'))
+    sidebar.remove(); emit(sidebarCol, [], [sidebar])
+    assert.ok(!sidebarCol.hasAttribute(prefix + 'sidebar-column'), 'removing the sidebar clears the surviving column wrapper')
+  }
+  assert.equal(stats.updates, before.updates, 'activity, dock and layout events never update the wallpaper')
+  assert.equal(stats.applies, before.applies, 'activity, dock and layout events never reapply appearance')
+  if (!hasFlow) signal.abort()
+  dispose(); signal.abort()
+  assert.ok(observers.every(observer => observer.targets.length === 0))
+  for (const node of [root, body, ...root.all()]) assert.ok([...node.attrs.keys()].every(key => !key.startsWith(prefix)))
+})

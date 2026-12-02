@@ -16,6 +16,7 @@ function browser(context: TestContext, initial = 300) {
   let uid = 0, refresh!: ResizeObserverCallback, draws = 0, decodeFailure = false
   let samples = 0, sampleError = false, pixel = [10, 10, 10, 255]
   const copies: number[][] = []
+  const filters: (string | undefined)[] = []
   let gl: Partial<WebGLRenderingContext> | null = null, supports2d = true, disconnected = false
   const objects: string[] = [], revoked: string[] = []
   const canvases: Canvas[] = [], images: Image[] = [], videos: Video[] = [], rafs = new Map<number, FrameRequestCallback>()
@@ -52,7 +53,9 @@ function browser(context: TestContext, initial = 300) {
     remove() { this.parent?.children.delete(this); this.parent = undefined }
   }
   const ctx = {
-    clearRect() {}, setTransform() {}, drawImage(_frame: unknown, ...args: number[]) { copies.push(args); draws++ }, fillRect() { draws++ },
+    clearRect() {}, setTransform() {}, drawImage(_frame: unknown, ...args: number[]) {
+      copies.push(args); filters.push((ctx as { filter?: string }).filter); draws++
+    }, fillRect() { draws++ },
     getImageData() {
       samples++
       if (sampleError) throw new DOMException('Tainted', 'SecurityError')
@@ -116,7 +119,7 @@ function browser(context: TestContext, initial = 300) {
     tick(time: number) { for (const [id, fn] of [...rafs]) { rafs.delete(id); fn(time) } },
     failDecode() { decodeFailure = true }, mockGL(next: Partial<WebGLRenderingContext>) { gl = next }, fail2d() { supports2d = false },
     failSample() { sampleError = true }, setPixel(next: number[]) { pixel = next },
-    objects, revoked, images, videos, canvases, rafs, states, container, motion, doc, abort, copies, rootAttrs, win,
+    objects, revoked, images, videos, canvases, rafs, states, container, motion, doc, abort, copies, filters, ctx, rootAttrs, win,
     get disconnected() { return disconnected }, get draws() { return draws }, get samples() { return samples },
   }
 }
@@ -372,11 +375,13 @@ test('GIF animates natively with one blur board and only the needed extensions; 
   context.after(() => { globalThis.DOMMatrix = original })
   globalThis.DOMMatrix = class {} as typeof DOMMatrix
   const b = browser(context), layer = b.start(async () => new Blob(['GIF89a'], { type: 'image/gif' }), true)
+  Object.assign(b.ctx, { filter: 'none' })
   const setup = { ...local('gif'), blur: 10, placement: { ...DEFAULT.placement, mode: 'fit' } as const }
   layer.update(setup); await flush()
   const photo = b.images[0], board = photo.parent!
   assert.deepEqual(b.states.at(-1), { state: 'ready', frameDark: true, animatedImage: true })
   assert.equal(board.style.filter, 'blur(10px)')
+  assert.ok(b.filters.every(filter => !filter?.startsWith('blur(')), 'animated images never bake their CSS blur')
   assert.deepEqual([photo.style.left, photo.style.top, photo.style.width, photo.style.height], ['30px', '105px', '300px', '150px'])
   assert.equal(photo.style.inset, undefined)
   const clips = [...board.children].slice(1)
@@ -398,6 +403,36 @@ test('GIF animates natively with one blur board and only the needed extensions; 
   assert.equal(b.objects.length, 1)
   layer.update(NATIVE_DEFAULT); layer.dispose()
   assert.deepEqual(b.revoked, b.objects)
+})
+
+for (const supportsFilter of [true, false]) test(`static raster blur bakes once with backing-pixel radius, or falls back without Canvas filter (${supportsFilter})`, async context => {
+  const b = browser(context, 3200)
+  if (supportsFilter) Object.assign(b.ctx, { filter: 'none' })
+  const layer = b.start(async () => new Blob(['png'], { type: 'image/png' }))
+  const config = { ...local('static'), blur: 10 }
+  b.resize(3200, 1800)
+  layer.update(config)
+  await flush()
+  const canvas = b.canvases[0]
+  assert.equal(canvas.style.filter, supportsFilter ? '' : 'blur(10px)')
+  assert.equal(canvas.style.inset, '-30px')
+  assert.ok(canvas.width <= 2048 && canvas.height <= 2048)
+  const baked = () => b.filters.filter(filter => filter?.startsWith('blur('))
+  const sx = canvas.width / 3260, sy = canvas.height / 1860
+  const expectedRadius = 10 * Math.sqrt(sx * sy)
+  assert.deepEqual(baked(), supportsFilter ? [`blur(${expectedRadius}px)`] : [])
+  const before = b.draws
+  layer.update(config)
+  assert.equal(b.draws, before, 'unchanged static wallpaper never paints again')
+  const snapshot = layer.snapshot()!
+  assert.deepEqual(b.copies.at(-1), [30 * sx, 30 * sy, 3200 * sx, 1800 * sy, 0, 0, snapshot.width, snapshot.height])
+  assert.equal(baked().length, supportsFilter ? 1 : 0, 'snapshot crops the same padding without blurring a second time')
+  layer.update({ ...config, blur: 20 })
+  assert.equal(baked().length, supportsFilter ? 2 : 0)
+  assert.equal(canvas.style.filter, supportsFilter ? '' : 'blur(20px)')
+  layer.update({ ...config, blur: 0 })
+  assert.equal(b.images[0].parent?.style.filter, '', 'zero blur returns to native image')
+  layer.dispose()
 })
 
 test('a GL context loss replaces the sampled frame once and retires the old canvas; draw loop avoids per-frame getError stalls', context => {

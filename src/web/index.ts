@@ -21,7 +21,8 @@ const PET_ANCHORS = [
 ] as const
 const PET_WATCH = '[data-testid="todo-panel"], [data-queue-dock], [data-composer-top-bar], [data-composer-card]'
 const ACTIVITY_WATCH = '[data-chat-running], [data-conversation-session]'
-const WEB_STOP_BTN = '[data-composer-card] [data-toolbar-fixed="end"] button svg rect[width="10"][height="10"]'
+const WEB_STOP_BTN = '[data-toolbar-fixed="end"] button svg rect[width="10"][height="10"]'
+const STRUCTURE_WATCH = `${APP}, ${COMPOSER_SEAT}, ${PET_WATCH}, ${ACTIVITY_WATCH}, [data-chat-flow], [data-conversation-content], [data-host-extension-page="theme-background"], [data-cx-region="sidebar"]`
 const SKIP_SCAN_TAGS = new Set(['SPAN', 'CODE', 'PRE', 'P', 'LI', 'A', 'STRONG', 'EM', 'SVG', 'PATH', 'BR', 'TR', 'TD', 'TH', 'G', 'CIRCLE', 'RECT', 'LINE'])
 const PREVIEW = 'data-codexhost-wallpaper-previewing'
 const WINDOWS_TITLEBAR = 'data-windows-titlebar'
@@ -32,11 +33,31 @@ export function activate(api: WebApi): Dispose {
   const forced = win.matchMedia('(forced-colors: active)')
   const reduced = win.matchMedia('(prefers-reduced-transparency: reduce)')
   const media = createMediaStore(), marks = new Set<string>(), chrome = createWindowChrome(doc)
+  const columnMarks = new Map<Element, Set<string>>()
+  let cachedApp: Element | null = null, cachedFlow: Element | null = null, cachedRunningEl: Element | null = null
+  let cachedSessionEl: Element | null = null, cachedComposerSeat: Element | null = null, cachedComposerCard: Element | null = null
+  let cachedPageHost: Element | null = null, cachedSidebarEl: Element | null = null, cachedSidebarCol: Element | null = null
+  function cacheHosts() {
+    if (!cachedApp?.isConnected || !cachedApp.matches(APP)) cachedApp = doc.querySelector(APP)
+    if (!cachedSessionEl?.isConnected) cachedSessionEl = doc.querySelector('[data-conversation-session]')
+    if (!cachedFlow?.isConnected) cachedFlow = (cachedSessionEl ?? doc).querySelector('[data-chat-flow]')
+    if (!cachedComposerSeat?.isConnected) cachedComposerSeat = doc.querySelector(COMPOSER_SEAT)
+    if (!cachedComposerCard?.isConnected) cachedComposerCard = (cachedComposerSeat ?? doc).querySelector(COMPOSER)
+  }
   const detectWebActivity = () => {
-    const runningEl = doc.querySelector<HTMLElement>('[data-chat-running]')
-    const sessionKey = doc.querySelector<HTMLElement>('[data-conversation-session]')?.getAttribute('data-conversation-session') ?? undefined
+    cacheHosts()
+    if (!cachedRunningEl?.isConnected) {
+      cachedRunningEl = null
+      let tail = cachedFlow?.lastElementChild
+      for (let i = 0; tail && i < 4; i++, tail = tail.previousElementSibling) {
+        if (tail.hasAttribute('data-chat-running')) { cachedRunningEl = tail; break }
+      }
+      cachedRunningEl ??= (cachedFlow ?? doc).querySelector('[data-chat-running]')
+    }
+    const runningEl = cachedRunningEl
+    const sessionKey = cachedSessionEl?.getAttribute('data-conversation-session') ?? undefined
     if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent) }
-    return { active: !!doc.querySelector(WEB_STOP_BTN), sessionKey }
+    return { active: !!cachedComposerCard?.querySelector(WEB_STOP_BTN), sessionKey }
   }
   const pet = createOtterPet(doc, PET_ANCHORS, host => api.dom.mount(host, 'append'), COMPOSER, { detectActivity: detectWebActivity })
   let active = true, queued = false, ready = false, retryMedia = false
@@ -54,6 +75,33 @@ export function activate(api: WebApi): Dispose {
     cachedBase = { body, scheme: s, value }
     return value
   }
+  function syncColumns() {
+    cacheHosts()
+    if (!cachedPageHost?.isConnected) cachedPageHost = cachedApp?.querySelector('[data-host-extension-page="theme-background"]') ?? null
+    if (!cachedSidebarEl?.isConnected || !cachedSidebarEl.matches('[data-cx-region="sidebar"]')) cachedSidebarEl = cachedApp?.querySelector('[data-cx-region="sidebar"]') ?? null
+    const next = new Map<Element, string[]>()
+    for (const [host, name] of [[cachedPageHost, 'page-column'], [cachedSidebarEl, 'sidebar-column']] as const) {
+      let column = host?.parentElement
+      while (column && column.parentElement !== cachedApp) column = column.parentElement
+      if (name === 'sidebar-column') cachedSidebarCol = column ?? null
+      if (column && (name !== 'page-column' || column.tagName === 'DIV')) next.set(column, [...next.get(column) ?? [], name])
+    }
+    // Slot wrappers can sit between phase and content; preserve the former descendant selector exactly.
+    for (const content of doc.querySelectorAll('[data-conversation-content]')) {
+      for (let parent = content.parentElement; parent; parent = parent.parentElement) {
+        if (parent.hasAttribute('data-phase') && parent.getAttribute('data-cx-region') !== 'conversation') {
+          next.set(parent, [...next.get(parent) ?? [], 'conversation-shell'])
+        }
+      }
+    }
+    for (const el of new Set([...columnMarks.keys(), ...next.keys()])) {
+      const owned = columnMarks.get(el) ?? new Set<string>()
+      reconcileMarks(owned, next.get(el) ?? [], name => api.dom.mark(el, name), name => api.dom.unmark(el, name))
+      if (owned.size) columnMarks.set(el, owned)
+      else columnMarks.delete(el)
+    }
+  }
+  function syncPet() { if (active && !api.signal.aborted) pet.sync(!forced.matches) }
   function applyMarks() {
     if (!active || api.signal.aborted || !body) return
     const host = scheme()
@@ -124,7 +172,8 @@ export function activate(api: WebApi): Dispose {
       watchBody()
     }
     config = effects.effective()
-    const app = doc.querySelector(APP)
+    cacheHosts()
+    const app = cachedApp
     if (!mount?.container.isConnected || mount.container.parentElement !== app) releaseMount()
     if (!mount && app && body) {
       mount = api.dom.mount('app', 'prepend')
@@ -137,7 +186,8 @@ export function activate(api: WebApi): Dispose {
     }
     backdrop?.setVisible(!forced.matches && !body?.hasAttribute(PREVIEW))
     backdrop?.update(!forced.matches ? config ?? NATIVE_DEFAULT : NATIVE_DEFAULT)
-    pet.sync(!forced.matches)
+    syncColumns()
+    syncPet()
     applyMarks()
   }
   const hasRelevantNode = (nodes: NodeList, selector: string) => {
@@ -149,39 +199,43 @@ export function activate(api: WebApi): Dispose {
     }
     return false
   }
-  const hasAnyElement = (nodes: NodeList) => {
-    for (const node of nodes) {
-      if (node.nodeType === 1 && !SKIP_SCAN_TAGS.has((node as Element).tagName)) return true
-    }
-    return false
-  }
   const structure = new MutationObserver(records => {
     const appHealthy = doc.body === body && !!mount?.container.isConnected && !!mount.container.parentElement?.matches(APP)
+    let needsPet = !forced.matches && pet.hasLostHost(), needsColumns = false
     if (appHealthy) {
-      let sawDockOrComposer = !forced.matches && pet.hasLostHost()
-      if (!sawDockOrComposer) {
-        if (!pet.isHealthy()) {
-          for (const record of records) {
-            if (hasRelevantNode(record.addedNodes, PET_WATCH) || hasRelevantNode(record.removedNodes, PET_WATCH)) {
-              sawDockOrComposer = true; break
+      const petHealthy = pet.isHealthy()
+      for (const record of records) {
+        if (record.type === 'attributes') {
+          if (record.attributeName === 'data-conversation-session') needsPet = true
+          else {
+            if (record.attributeName === 'data-host-extension-page') cachedPageHost = null
+            needsColumns = true
+          }
+          continue
+        }
+        if (petHealthy && cachedFlow?.contains(record.target)) {
+          if (record.target === cachedFlow) {
+            for (const node of [...record.addedNodes, ...record.removedNodes]) {
+              if (node.nodeType === 1 && (node as Element).hasAttribute('data-chat-running')) needsPet = true
             }
           }
-        } else {
-          for (const record of records) {
-            if (!hasAnyElement(record.addedNodes) && !hasAnyElement(record.removedNodes)) continue
-            if (hasRelevantNode(record.addedNodes, ACTIVITY_WATCH) || hasRelevantNode(record.removedNodes, ACTIVITY_WATCH)) {
-              sawDockOrComposer = true; break
-            }
-            if (record.target.nodeType === 1 && !SKIP_SCAN_TAGS.has((record.target as Element).tagName) &&
-              (record.target as Element).closest(COMPOSER_SEAT)) {
-              if (hasRelevantNode(record.addedNodes, PET_WATCH) || hasRelevantNode(record.removedNodes, PET_WATCH)) {
-                sawDockOrComposer = true; break
-              }
-            }
+          continue
+        }
+        if (cachedSidebarEl?.isConnected && cachedSidebarCol?.contains(record.target)) continue
+        if (cachedComposerSeat?.contains(record.target)) {
+          for (const node of [...record.addedNodes, ...record.removedNodes]) {
+            if (node.nodeType === 1 && ((node as Element).matches(`${PET_WATCH}, ${WEB_STOP_BTN}`) ||
+              (node as Element).querySelector(`${PET_WATCH}, ${WEB_STOP_BTN}`))) needsPet = true
           }
+          continue
+        }
+        if (hasRelevantNode(record.addedNodes, STRUCTURE_WATCH) || hasRelevantNode(record.removedNodes, STRUCTURE_WATCH)) {
+          needsColumns = needsPet = true
         }
       }
-      if (!sawDockOrComposer) return
+      if (needsColumns) syncColumns()
+      if (needsPet) syncPet()
+      return
     } else if (doc.body === body && !mount && !records.some(record => hasRelevantNode(record.addedNodes, APP))) return
     if (queued) return
     queued = true
@@ -220,11 +274,16 @@ export function activate(api: WebApi): Dispose {
     releaseMount()
     media.close()
     chrome.dispose(scheme())
-    try { if (body) reconcileMarks(marks, [], () => {}, name => api.dom.unmark(body, name)) } catch { /* Host reclaims inactive marks. */ }
+    try {
+      for (const [el, owned] of columnMarks) reconcileMarks(owned, [], () => {}, name => api.dom.unmark(el, name))
+      if (body) reconcileMarks(marks, [], () => {}, name => api.dom.unmark(body, name))
+    } catch { /* Host reclaims inactive marks. */ }
+    columnMarks.clear()
     marks.clear()
   }
   api.signal.addEventListener('abort', dispose, { once: true })
-  structure.observe(doc, { childList: true, subtree: true })
+  structure.observe(doc, { childList: true, subtree: true, attributes: true,
+    attributeFilter: ['data-conversation-session', 'data-phase', 'data-host-extension-page', 'data-cx-region'] })
   rootObserver.observe(doc.documentElement, { attributes: true, attributeFilter: [WINDOWS_TITLEBAR, THEME_SOURCE] })
   watchBody()
   for (const query of [forced, reduced]) query.addEventListener('change', refresh)

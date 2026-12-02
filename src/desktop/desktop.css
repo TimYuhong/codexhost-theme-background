@@ -217,19 +217,21 @@
   --color-token-bg-primary: var(--tb-main-plate);
   --color-token-main-surface-primary: var(--tb-main-plate);
 }
-:root[data-cx-theme-background-s-bg] :is([data-app-shell-frame], [data-app-shell-main-surface]):has([data-app-shell-surface-backing]),
-:root[data-cx-theme-background-s-bg] [data-app-shell-frame]:has([data-app-shell-main-surface]) { background-color: transparent; }
-:root[data-cx-theme-background-s-bg] [data-app-shell-frame]:not(:has([data-app-shell-main-surface], [data-app-shell-surface-backing])),
-:root[data-cx-theme-background-s-bg] [data-app-shell-main-surface]:not(:has([data-app-shell-surface-backing])),
+:root[data-cx-theme-background-s-bg]:is([data-cx-theme-background-shell-backing], [data-cx-theme-background-shell-main]) [data-app-shell-frame],
+:root[data-cx-theme-background-s-bg][data-cx-theme-background-main-backing] [data-app-shell-main-surface] { background-color: transparent; }
+:root[data-cx-theme-background-s-bg]:not([data-cx-theme-background-shell-main], [data-cx-theme-background-shell-backing]) [data-app-shell-frame],
+:root[data-cx-theme-background-s-bg]:not([data-cx-theme-background-main-backing]) [data-app-shell-main-surface],
 :root[data-cx-theme-background-s-bg] [data-app-shell-surface-backing] {
   background-color: var(--tb-main-plate);
 }
 :root[data-cx-theme-background-s-bg] [data-app-shell-surface-backing] { backdrop-filter: var(--tb-b-bg, none); }
-:root[data-cx-theme-background-s-bg] :is([data-app-shell-frame], [data-app-shell-main-surface]):not(:has([data-app-shell-main-surface], [data-app-shell-surface-backing])) {
+:root[data-cx-theme-background-s-bg]:not([data-cx-theme-background-shell-main], [data-cx-theme-background-shell-backing]) [data-app-shell-frame],
+:root[data-cx-theme-background-s-bg]:not([data-cx-theme-background-main-backing]) [data-app-shell-main-surface] {
   position: relative;
   isolation: isolate;
 }
-:root[data-cx-theme-background-s-bg] :is([data-app-shell-frame], [data-app-shell-main-surface]):not(:has([data-app-shell-main-surface], [data-app-shell-surface-backing]))::before {
+:root[data-cx-theme-background-s-bg]:not([data-cx-theme-background-shell-main], [data-cx-theme-background-shell-backing]) [data-app-shell-frame]::before,
+:root[data-cx-theme-background-s-bg]:not([data-cx-theme-background-main-backing]) [data-app-shell-main-surface]::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -237,7 +239,7 @@
   z-index: -1;
   backdrop-filter: var(--tb-b-bg, none);
 }
-:root[data-cx-theme-background-backdrop][data-cx-theme-background-s-settings]:has(nav[data-codexhost-settings-open]) [data-app-shell-surface-backing] {
+:root[data-cx-theme-background-backdrop][data-cx-theme-background-s-settings][data-cx-theme-background-settings-open] [data-app-shell-surface-backing] {
   background-color: transparent;
   backdrop-filter: none;
 }
@@ -470,7 +472,7 @@
 }
 .tb-otter-pet[data-tb-pet-mood="working"] .tb-otter-gem,
 .tb-otter-pet[data-tb-pet-mood="working"] .tb-otter-keyglow {
-  animation: tb-otter-screen-pulse 1.4s ease-in-out infinite;
+  animation: tb-otter-screen-pulse 1.4s steps(2, end) infinite;
 }
 .tb-otter-pet[data-tb-pet-mood="peek"] .tb-otter-stage {
   animation: tb-otter-peek 0.52s steps(2, end) 1;
@@ -510,6 +512,8 @@
   animation: tb-otter-bubble-in 260ms cubic-bezier(0.22, 1.28, 0.36, 1) both, tb-otter-bubble-float 3.2s ease-in-out 260ms infinite;
 }
 .tb-otter-pet .tb-otter-bubble[hidden] { display: none; }
+html:not([data-codexhost-window-hidden]) .tb-otter-pet:not([data-tb-pet-hidden]) .tb-otter-bubble:not([hidden])[data-tb-bubble-state="working"] { will-change: transform; }
+html:not([data-codexhost-window-hidden]) .tb-otter-pet:not([data-tb-pet-hidden]) .tb-otter-bubble:not([hidden])[data-tb-bubble-state="working"] .tb-otter-cell-lit { will-change: opacity; }
 .tb-otter-pet .tb-otter-pill {
   --tl-color: var(--tb-text, var(--color-text-primary-solid, CanvasText));
   --ll-color: var(--tb-accent, var(--codex-theme-accent-color, #19a785));
@@ -739,4 +743,5 @@ html[data-codexhost-window-hidden] .tb-otter-pet * {
 @media (prefers-reduced-motion: reduce) {
   .tb-otter-pet,
   .tb-otter-pet * { animation: none !important; transition: none !important; }
+  .tb-otter-pet :is(.tb-otter-bubble, .tb-otter-cell-lit) { will-change: auto !important; }
 }

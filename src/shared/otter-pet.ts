@@ -268,6 +268,7 @@ export function createOtterPet(
   let clockTimer: number | undefined
   let doneTimer: number | undefined
   let probeTimer: number | undefined
+  let scrollTimer: number | undefined
   let sparkIndex = 0
   let disposed = false
 
@@ -304,6 +305,7 @@ export function createOtterPet(
     idleTimer = clearTimeoutRef(idleTimer)
     doneTimer = clearTimeoutRef(doneTimer)
     probeTimer = clearTimeoutRef(probeTimer)
+    scrollTimer = clearTimeoutRef(scrollTimer)
     clearClock()
   }
 
@@ -460,7 +462,7 @@ export function createOtterPet(
 
     const syncClockInterval = () => {
       clearClock()
-      if (!working || isDocumentHidden(doc) || !win?.setInterval || life.signal.aborted) return
+      if (!working || scrollTimer !== undefined || isDocumentHidden(doc) || !win?.setInterval || life.signal.aborted) return
       const reduced = win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
       const stepMs = reduced ? 1000 : 100
       let probeTicks = 0
@@ -490,7 +492,7 @@ export function createOtterPet(
     }
 
     const syncActivity = () => {
-      if (!detectActivity || life.signal.aborted) return
+      if (!detectActivity || scrollTimer !== undefined || life.signal.aborted) return
       const now = Date.now()
       const info = detectActivity()
       const sessionChanged = info.sessionKey !== undefined && activeSessionKey !== undefined && info.sessionKey !== activeSessionKey
@@ -572,9 +574,28 @@ export function createOtterPet(
       if (container.dataset.tbPetMood === 'idle') setMood('peek', 640)
     }
     const onComposerClick = () => { scheduleSubmitProbe() }
+    const onScroll = (event: Event) => {
+      if (!detectActivity || !win || life.signal.aborted || isDocumentHidden(doc)) return
+      // Host tail-follow also scrolls; only wheel intent starts muting, then scroll extends it.
+      if (event.type === 'scroll' && scrollTimer === undefined) return
+      clearClock()
+      scrollTimer = clearTimeoutRef(scrollTimer)
+      scrollTimer = win.setTimeout(() => {
+        scrollTimer = undefined
+        if (!life.signal.aborted && !isDocumentHidden(doc)) syncActivity()
+      }, 180)
+    }
+    const scrollOpts = { passive: true, capture: true, signal: life.signal } as const
+    const watchScrolling = (hidden: boolean) => {
+      for (const type of ['scroll', 'wheel']) {
+        if (hidden) doc.removeEventListener(type, onScroll, scrollOpts)
+        else doc.addEventListener(type, onScroll, scrollOpts)
+      }
+    }
     const onVis = () => {
       const hidden = isDocumentHidden(doc)
       container.toggleAttribute('data-tb-pet-hidden', hidden)
+      watchScrolling(hidden)
       if (hidden) {
         clearTimers()
         container.dataset.tbPetMood = 'idle'
@@ -597,6 +618,7 @@ export function createOtterPet(
     listenerTarget.addEventListener('keydown', onTyping, opts)
     listenerTarget.addEventListener('focusin', onFocusIn, opts)
     if (detectActivity) listenerTarget.addEventListener('click', onComposerClick, opts)
+    watchScrolling(isDocumentHidden(doc))
     watchVisibility(doc, onVis, life.signal)
     syncActivity()
     if (!working) scheduleIdleQuirk()

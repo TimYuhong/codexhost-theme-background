@@ -133,6 +133,32 @@ function cssRule(css: string, selector: string) {
   return css.slice(start).split('{')[1].split('}')[0]
 }
 
+test('streaming ancestors use Host marks and working SVGs use discrete animation with scoped compositing hints', () => {
+  for (const target of ['web', 'desktop']) {
+    const css = readFileSync(`src/${target}/${target}.css`, 'utf8')
+    assert.doesNotMatch(css, /\r/)
+    assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-mood="working"] .tb-otter-keyglow {'), /tb-otter-screen-pulse 1\.4s steps\(2, end\)/)
+    const bubble = 'html:not([data-codexhost-window-hidden]) .tb-otter-pet:not([data-tb-pet-hidden]) .tb-otter-bubble:not([hidden])[data-tb-bubble-state="working"]'
+    assert.match(cssRule(css, `${bubble} {`), /will-change: transform/)
+    assert.match(cssRule(css, `${bubble} .tb-otter-cell-lit {`), /will-change: opacity/)
+    assert.match(css, /prefers-reduced-motion: reduce[\s\S]*will-change: auto !important/)
+    if (target === 'desktop') {
+      for (const selector of css.split('{').map(part => part.slice(part.lastIndexOf('}') + 1))) {
+        assert.doesNotMatch(selector, /:root[^,]*:has\(/)
+        assert.doesNotMatch(selector, /\[data-app-shell-(?:frame|main-surface)\][^,]*:has\(/)
+      }
+      for (const name of ['shell-main', 'shell-backing', 'main-backing', 'settings-open']) assert.ok(css.includes(`data-cx-theme-background-${name}`))
+    } else {
+      assert.doesNotMatch(css, /\[data-cx-region="app"\]\s*>[^{}]*:has\(/)
+      assert.doesNotMatch(css, /\[data-phase\]:has\(/)
+      for (const name of ['page-column', 'sidebar-column', 'conversation-shell']) assert.ok(css.includes(`data-cx-ext-theme-background-${name}`))
+      assert.equal((css.match(/html:has\(/g) ?? []).length, 2)
+      assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"]::before {'), /transform: translateZ\(0\)/)
+      assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"]:not([data-phone-drawer] *, [data-shell-overlay] *)::before {'), /transform: translateZ\(0\)/)
+    }
+  }
+})
+
 test('Web extension surfaces use stable anchors, one main plate and a readable detail shell', () => {
   const css = readFileSync('src/web/web.css', 'utf8')
   const main = cssRule(css, '[data-cx-region="app"] [data-slot="main"] > :not([data-cx-region="conversation"], [data-plugins-section][data-standalone], [data-host-extension-page="theme-background"], [data-cx-web-ext-mount])')
@@ -450,7 +476,7 @@ function chromeFixture(onAttribute = (_target: object, _attributeName: string) =
   })
   const doc = Object.assign(new EventTarget(), {
     documentElement: root, head, body, defaultView: win, visibilityState: 'visible',
-    createElement: (tag: string) => makeEl(tag), querySelector: () => null,
+    createElement: (tag: string) => makeEl(tag), querySelector: () => null, querySelectorAll: () => [],
   }) as unknown as Document
   return { root, head, body, hostMeta, doc, system }
 }

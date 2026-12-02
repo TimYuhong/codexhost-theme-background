@@ -681,12 +681,13 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
       createElementNS: (_ns: string, tag: string) => makeNode(tag),
     }) as unknown as Document
 
+    let probes = 0
     let activity: { active: boolean; sessionKey?: string; elapsedMs?: number } = { active: false, sessionKey: 's1' }
     const pet = createOtterPet(doc, ['[data-queue-dock]', '[data-composer-card]'], target => {
       const container = makeNode('div')
       ;(target as unknown as FakeNode).append(container)
       return { container: container as unknown as HTMLElement, dispose() { container.remove() } }
-    }, '[data-composer-card]', { detectActivity: () => activity })
+    }, '[data-composer-card]', { detectActivity: () => { probes++; return activity } })
 
     pet.sync(true)
     const box = composer.children[0]
@@ -718,11 +719,30 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     assert.equal(clock.textContent, '1m 23.0s')
     assert.equal(intervals.size, 1)
     assert.equal([...intervals.values()][0].ms, 100)
+    doc.dispatchEvent(new Event('scroll'))
+    assert.equal(intervals.size, 1, 'Host tail-follow without wheel intent keeps the normal clock cadence')
+    assert.ok(![...timeouts.values()].some(item => item.ms === 180))
 
     // Clock advances smoothly at decisecond precision
     now += 2300
     for (const item of [...intervals.values()]) item.fn()
     assert.equal(clock.textContent, '1m 25.3s')
+
+    // Captured wheel/scroll stops both the clock interval and observer-driven probes until quiet.
+    const beforeScroll = probes
+    doc.dispatchEvent(new Event('wheel'))
+    assert.equal(intervals.size, 0)
+    assert.equal(getEventListeners(doc, 'wheel').length, 1)
+    now += 1900
+    pet.sync(true)
+    assert.equal(probes, beforeScroll)
+    assert.equal(clock.textContent, '1m 25.3s')
+    doc.dispatchEvent(new Event('scroll'))
+    assert.equal([...timeouts.values()].filter(item => item.ms === 180).length, 1, 'scroll extends one debounce timer')
+    for (const [id, item] of [...timeouts]) { if (item.ms === 180) { timeouts.delete(id); item.fn() } }
+    assert.equal(probes, beforeScroll + 1)
+    assert.equal(clock.textContent, '1m 27.2s', 'quiet callback catches up immediately, without waiting for another tick')
+    assert.equal([...intervals.values()][0].ms, 100)
 
     // Clicking otter while working hops then returns to 'working'
     box.dispatchEvent(new Event('click'))
@@ -731,9 +751,13 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     assert.equal(box.dataset.tbPetMood, 'working')
 
     // Window hidden pauses interval without losing elapsed start time; reduced motion uses 1000ms cadence
+    doc.dispatchEvent(new Event('wheel'))
     win.__codexhostWindowHidden = true
     win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: true } }))
     assert.equal(intervals.size, 0)
+    assert.equal([...timeouts.values()].filter(item => item.ms === 180).length, 0)
+    assert.equal(getEventListeners(doc, 'wheel').length, 0)
+    assert.equal(getEventListeners(doc, 'scroll').length, 0)
     now += 4700
     reducedMotion = true
     win.__codexhostWindowHidden = false
@@ -741,28 +765,37 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     assert.equal(intervals.size, 1)
     assert.equal([...intervals.values()][0].ms, 1000)
     assert.equal(box.dataset.tbPetMood, 'working')
-    assert.equal(clock.textContent, '1m 30.0s')
+    assert.equal(clock.textContent, '1m 31.9s')
+    assert.equal(getEventListeners(doc, 'wheel').length, 1)
 
     // Mid-task anchor migration to queue dock preserves elapsed timer
     reducedMotion = false
     useDock = true
+    doc.dispatchEvent(new Event('wheel'))
     pet.sync(true)
+    assert.ok(![...timeouts.values()].some(item => item.ms === 180), 'anchor migration clears the old scrolling timer')
+    assert.equal(getEventListeners(doc, 'wheel').length, 1)
     const dockBox = dock.children[0]
     const dockBubble = dockBox.children[3]
     const dockPill = dockBubble.children[0]
     assert.equal(dockBox.dataset.tbPetMood, 'working')
     assert.equal(dockBubble.hidden, false)
-    assert.equal(dockPill.children[1].textContent, '1m 30.0s')
+    assert.equal(dockPill.children[1].textContent, '1m 31.9s')
 
     // Task completes -> celebrate mood + LatticeLoader checkmark morph -> hides after hold timeout
+    doc.dispatchEvent(new Event('wheel'))
+    const beforeDone = probes
     now += 3000
     activity = { active: false, sessionKey: 's1' }
     pet.sync(true)
+    assert.equal(probes, beforeDone)
+    assert.equal(dockBubble.dataset.tbBubbleState, 'working')
+    for (const [id, item] of [...timeouts]) { if (item.ms === 180) { timeouts.delete(id); item.fn() } }
     assert.equal(intervals.size, 0)
     assert.equal(dockBox.dataset.tbPetMood, 'celebrate')
     assert.equal(dockBubble.hidden, false)
     assert.equal(dockBubble.dataset.tbBubbleState, 'done')
-    assert.equal(dockPill.children[1].textContent, '1m 33.0s')
+    assert.equal(dockPill.children[1].textContent, '1m 34.9s')
     for (const [id, item] of [...timeouts]) { if (item.ms === 1800) { timeouts.delete(id); item.fn() } }
     assert.equal(dockBubble.hidden, true)
 
@@ -775,9 +808,13 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     assert.equal(dockBubble.hidden, true)
     assert.equal(dockBox.dataset.tbPetMood, 'idle')
 
+    doc.dispatchEvent(new Event('wheel'))
+    assert.ok([...timeouts.values()].some(item => item.ms === 180))
     pet.dispose()
     assert.equal(intervals.size, 0)
     assert.equal(timeouts.size, 0)
+    assert.equal(getEventListeners(doc, 'wheel').length, 0)
+    assert.equal(getEventListeners(doc, 'scroll').length, 0)
   } finally {
     Date.now = realNow
   }

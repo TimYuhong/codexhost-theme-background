@@ -26,7 +26,8 @@ const DESKTOP_COMPOSERS = [
 ] as const
 const DESKTOP_PET_WATCH = '[data-composer-rail], [data-composer-rail-item], [data-composer-surface-variant]'
 const DESKTOP_RUNNING_SEL = '[data-chat-running], [data-turn-status="running"], [data-composer-stop], [data-codex-composer-root] button:is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="Interrupt" i], [aria-label*="中断"])'
-const DESKTOP_PET_SCOPE = `${DESKTOP_COMPOSER_ROOT}, [data-composer-rail]`
+const ACTIVE_PAGE = '[data-app-shell-active-page="true"]'
+const SHELL_LAYOUT = `${ANCHOR}, [data-app-shell-surface-backing], nav[data-app-navigation-rail]`
 const SKIP_SCAN_TAGS = new Set(['SPAN', 'CODE', 'PRE', 'P', 'LI', 'A', 'STRONG', 'EM', 'SVG', 'PATH', 'BR', 'TR', 'TD', 'TH', 'G', 'CIRCLE', 'RECT', 'LINE'])
 
 function activate(api: DesktopApi): Dispose {
@@ -35,15 +36,23 @@ function activate(api: DesktopApi): Dispose {
   const dark = win.matchMedia('(prefers-color-scheme: dark)')
   const forced = win.matchMedia('(forced-colors: active)')
   const reduced = win.matchMedia('(prefers-reduced-transparency: reduce)')
-  const marks = new Set<string>(), media = createMediaStore()
+  const marks = new Set<string>(), shellMarks = new Set<string>(), media = createMediaStore()
+  let cachedPage: Element | null = null, cachedComposerRoot: Element | null = null, cachedFlow: Element | null = null, cachedRunningEl: Element | null = null
+  function cacheHosts() {
+    if (!cachedPage?.isConnected) cachedPage = doc.querySelector(ACTIVE_PAGE)
+    if (!cachedComposerRoot?.isConnected) cachedComposerRoot = (cachedPage ?? doc).querySelector(DESKTOP_COMPOSER_ROOT)
+    if (!cachedFlow?.isConnected) cachedFlow = (cachedPage ?? doc).querySelector('[data-chat-flow]')
+  }
   const detectDesktopActivity = () => {
-    const scope = doc.querySelector<HTMLElement>('[data-app-shell-active-page="true"]') ?? doc
-    const sessionKey = scope instanceof Element
-      ? (scope.getAttribute('data-thread-id') ?? scope.getAttribute('data-conversation-session') ?? undefined)
-      : undefined
-    const runningEl = scope.querySelector<HTMLElement>('[data-chat-running]')
+    if (!cachedRunningEl?.isConnected || !cachedRunningEl.matches(DESKTOP_RUNNING_SEL)) cacheHosts()
+    const scope = cachedPage ?? doc
+    const sessionKey = cachedPage?.getAttribute('data-thread-id') ?? cachedPage?.getAttribute('data-conversation-session') ?? undefined
+    if (!cachedRunningEl?.isConnected || !cachedRunningEl.matches(DESKTOP_RUNNING_SEL)) {
+      cachedRunningEl = (cachedFlow ?? scope).querySelector('[data-chat-running]') ?? scope.querySelector(DESKTOP_RUNNING_SEL)
+    }
+    const runningEl = cachedRunningEl
     if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent) }
-    return { active: !!scope.querySelector(DESKTOP_RUNNING_SEL), sessionKey }
+    return { active: false, sessionKey }
   }
   const pet = createOtterPet(doc, DESKTOP_COMPOSERS, host => {
     const container = doc.createElement('div')
@@ -74,6 +83,23 @@ function activate(api: DesktopApi): Dispose {
       next.adoptedStyleSheets = [...next.adoptedStyleSheets, settingsStyle]
     }
   }
+  function syncSettingsSheet() {
+    const settings = ['s-settings', 'tone', 'scheme-override', 'font', 'stroke'].some(name => marks.has(name))
+    applySettingsSheet(settings ? settingsShellEl?.shadowRoot ?? undefined : undefined)
+  }
+  function syncLayout() {
+    const names: string[] = []
+    for (const [name, selector] of [
+      ['shell-backing', '[data-app-shell-frame] [data-app-shell-surface-backing]'],
+      ['shell-main', '[data-app-shell-frame] [data-app-shell-main-surface]'],
+      ['main-backing', '[data-app-shell-main-surface] [data-app-shell-surface-backing]'],
+      ['settings-open', 'nav[data-codexhost-settings-open]'],
+    ] as const) if (doc.querySelector(selector)) names.push(name)
+    reconcileMarks(shellMarks, names, name => api.dom.mark(root, name), name => api.dom.unmark(root, name))
+    if (!settingsShellEl?.isConnected) settingsShellEl = doc.querySelector(SETTINGS_SHELL)
+    syncSettingsSheet()
+  }
+  function syncPet() { if (active && !api.signal.aborted) { cacheHosts(); pet.sync(!forced.matches) } }
   const scheme = () => desktopHostScheme(root, dark.matches)
   let cachedBase: { scheme: 'light' | 'dark'; value: string } | undefined
   function baseColor() {
@@ -90,9 +116,7 @@ function activate(api: DesktopApi): Dispose {
     reconcileMarks(marks, appearanceMarks(forced.matches ? undefined : config, scheme(), visible,
       !!config?.respectReducedTransparency && reduced.matches, effects.fontReady, frameDark, config?.font.preset),
       name => api.dom.mark(root, name), name => api.dom.unmark(root, name))
-    const settings = ['s-settings', 'tone', 'scheme-override', 'font', 'stroke'].some(name => marks.has(name))
-    settingsShellEl = settings ? doc.querySelector(SETTINGS_SHELL) : null
-    applySettingsSheet(settingsShellEl?.shadowRoot ?? undefined)
+    syncSettingsSheet()
   }
   function stateChanged(result: RenderState) {
     ready = result.state === 'ready' || result.state === 'fallback'
@@ -104,6 +128,7 @@ function activate(api: DesktopApi): Dispose {
     if (!active || api.signal.aborted) return
     config = effects.effective()
     anchorEl = doc.querySelector(ANCHOR)
+    syncLayout()
     if (!anchorEl || !layer?.isConnected) {
       backdrop?.dispose()
       layer?.remove()
@@ -120,7 +145,7 @@ function activate(api: DesktopApi): Dispose {
     }
     backdrop?.setVisible(!forced.matches)
     backdrop?.update(!forced.matches ? config ?? NATIVE_DEFAULT : NATIVE_DEFAULT)
-    pet.sync(!forced.matches)
+    syncPet()
     applyMarks()
   }
   const hasRelevantNode = (nodes: NodeList, selector: string) => {
@@ -132,47 +157,65 @@ function activate(api: DesktopApi): Dispose {
     }
     return false
   }
-  const hasAnyElement = (nodes: NodeList) => {
-    for (const node of nodes) {
-      if (node.nodeType === 1 && !SKIP_SCAN_TAGS.has((node as Element).tagName)) return true
-    }
-    return false
-  }
   const observer = new MutationObserver(records => {
     let needsRefresh = false
     const layerAlive = !!layer?.isConnected && !!anchorEl?.isConnected
-    const settingsLost = !!settingsShellEl && !settingsShellEl.isConnected
-    const petLost = !forced.matches && pet.hasLostHost()
-    const needPet = !forced.matches && !pet.isHealthy()
-    if (!layerAlive || settingsLost || petLost) {
-      for (const item of records) {
-        if (item.type === 'attributes') { cachedBase = undefined; needsRefresh = true; break }
-        if (layer?.contains(item.target)) continue
-        if (!layer?.isConnected || settingsLost || petLost || hasRelevantNode(item.addedNodes, ANCHOR) || hasRelevantNode(item.removedNodes, ANCHOR)) {
-          needsRefresh = true; break
+    let needsLayout = !!settingsShellEl && !settingsShellEl.isConnected
+    let needsPet = !forced.matches && pet.hasLostHost()
+    const petHealthy = pet.isHealthy()
+    for (const item of records) {
+      if (item.type === 'attributes') {
+        if (item.target === root) { cachedBase = undefined; needsRefresh = true }
+        else if (item.attributeName === 'data-codexhost-settings-open' || item.attributeName === 'data-app-shell-surface-backing' ||
+          item.attributeName === 'data-app-shell-main-surface' || item.attributeName === 'data-app-shell-frame') needsLayout = true
+        else {
+          if (item.attributeName === 'data-app-shell-active-page') cachedPage = cachedComposerRoot = cachedFlow = cachedRunningEl = null
+          needsPet = true
         }
+        continue
       }
-    } else {
-      const watchSel = !settingsShellEl && needPet ? `${SETTINGS_SHELL}, ${DESKTOP_PET_WATCH}` : !settingsShellEl ? SETTINGS_SHELL : needPet ? DESKTOP_PET_WATCH : ''
-      for (const item of records) {
-        if (item.type === 'attributes') { cachedBase = undefined; needsRefresh = true; break }
-        if (layer?.contains(item.target)) continue
-        const hasAdded = hasAnyElement(item.addedNodes)
-        const hasRemoved = hasAnyElement(item.removedNodes)
-        if (!hasAdded && !hasRemoved) continue
-        if (watchSel && hasAdded && hasRelevantNode(item.addedNodes, watchSel)) {
-          needsRefresh = true; break
-        }
-        if (!forced.matches && item.target.nodeType === 1 && !SKIP_SCAN_TAGS.has((item.target as Element).tagName) &&
-          (item.target as Element).closest(DESKTOP_PET_SCOPE)) {
-          if ((hasAdded && (hasRelevantNode(item.addedNodes, DESKTOP_PET_WATCH) || hasRelevantNode(item.addedNodes, DESKTOP_RUNNING_SEL))) ||
-            (hasRemoved && (hasRelevantNode(item.removedNodes, DESKTOP_PET_WATCH) || hasRelevantNode(item.removedNodes, DESKTOP_RUNNING_SEL)))) {
-            needsRefresh = true; break
+      if (layer?.contains(item.target)) continue
+      if (layerAlive && petHealthy && cachedFlow?.contains(item.target)) {
+        if (item.target === cachedFlow) {
+          for (const node of [...item.addedNodes, ...item.removedNodes]) {
+            if (node.nodeType === 1 && (node as Element).hasAttribute('data-chat-running')) needsPet = true
           }
         }
+        continue
+      }
+      const target = item.target.nodeType === 1 ? item.target as Element : null
+      const top = target === doc.body || target === root || target?.id === 'root' || target === anchorEl || !!target?.matches(SHELL_LAYOUT)
+      if (cachedComposerRoot?.contains(item.target)) {
+        if (target?.matches(DESKTOP_RUNNING_SEL)) needsPet = true
+        for (const node of [...item.addedNodes, ...item.removedNodes]) {
+          if (node.nodeType === 1 && ((node as Element).matches(`${DESKTOP_PET_WATCH}, ${DESKTOP_RUNNING_SEL}`) ||
+            (node as Element).querySelector(`${DESKTOP_PET_WATCH}, ${DESKTOP_RUNNING_SEL}`))) needsPet = true
+        }
+        continue
+      }
+      for (const node of [...item.addedNodes, ...item.removedNodes]) {
+        if (node.nodeType !== 1) continue
+        const el = node as Element
+        if (el.matches(SHELL_LAYOUT)) needsLayout = true
+        if (el.matches(`${ACTIVE_PAGE}, ${DESKTOP_COMPOSER_ROOT}, ${DESKTOP_RUNNING_SEL}`)) needsPet = true
+      }
+      if (top) {
+        needsLayout = true
+        if (hasRelevantNode(item.addedNodes, `${ACTIVE_PAGE}, ${DESKTOP_COMPOSER_ROOT}`) ||
+          hasRelevantNode(item.removedNodes, `${ACTIVE_PAGE}, ${DESKTOP_COMPOSER_ROOT}`)) needsPet = true
+      } else if (!petHealthy && (hasRelevantNode(item.addedNodes, DESKTOP_PET_WATCH) || hasRelevantNode(item.removedNodes, DESKTOP_PET_WATCH))) {
+        needsPet = true
+      }
+      if (!layerAlive) {
+        if (layer || hasRelevantNode(item.addedNodes, ANCHOR)) needsRefresh = true
       }
     }
-    if (!needsRefresh || queued) return
+    if (!needsRefresh) {
+      if (needsLayout) syncLayout()
+      if (needsPet) syncPet()
+      return
+    }
+    if (queued) return
     queued = true
     queueMicrotask(() => { queued = false; refresh() })
   })
@@ -216,12 +259,18 @@ function activate(api: DesktopApi): Dispose {
     cachedAsset = undefined
     media.close()
     applySettingsSheet(undefined)
-    try { reconcileMarks(marks, [], () => {}, name => api.dom.unmark(root, name)) } catch { /* Host reclaims inactive marks. */ }
+    try {
+      reconcileMarks(shellMarks, [], () => {}, name => api.dom.unmark(root, name))
+      reconcileMarks(marks, [], () => {}, name => api.dom.unmark(root, name))
+    } catch { /* Host reclaims inactive marks. */ }
+    shellMarks.clear()
     marks.clear()
   }
   api.signal.addEventListener('abort', dispose, { once: true })
   observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] })
-  observer.observe(doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-app-shell-active-page', 'data-composer-rail-item'] })
+  observer.observe(doc, { childList: true, subtree: true, attributes: true,
+    attributeFilter: ['data-app-shell-active-page', 'data-composer-rail-item', 'data-composer-rail-placement', 'data-codexhost-settings-open',
+      'data-thread-id', 'data-conversation-session', 'data-turn-status', 'data-composer-stop', 'data-app-shell-surface-backing', 'data-app-shell-main-surface', 'data-app-shell-frame'] })
   for (const query of [dark, forced, reduced]) query.addEventListener('change', refresh)
   refresh()
   void reader.read()

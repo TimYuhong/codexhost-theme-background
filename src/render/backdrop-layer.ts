@@ -82,6 +82,7 @@ export function createBackdrop(container: HTMLElement, signal: AbortSignal,
   let frame = 0, lastFrame = -Infinity, raf: number | undefined, animated = false
   let image: HTMLImageElement | undefined, video: HTMLVideoElement | undefined, url: string | undefined
   let imageReady = false, animatedImage = false, nativeImage: HTMLElement | undefined
+  let bakedBlur = false
   const edges: { clip: HTMLElement; image: HTMLImageElement }[] = []
   let videoReady = false, wantsPlayback = false, videoLoad: AbortController | undefined
   let node: HTMLElement | undefined, paint: (() => void) | undefined, dropGraphics: (() => void) | undefined
@@ -118,6 +119,7 @@ export function createBackdrop(container: HTMLElement, signal: AbortSignal,
     }
     node?.remove()
     node = undefined
+    bakedBlur = false
     lastStyleSig = ''
     needsDraw = true
     animated = false
@@ -153,7 +155,7 @@ export function createBackdrop(container: HTMLElement, signal: AbortSignal,
     node.style.inset = `${-pad}px`
     node.style.width = `${width + 2 * pad}px`
     node.style.height = `${height + 2 * pad}px`
-    node.style.filter = config.blur ? `blur(${config.blur}px)` : ''
+    node.style.filter = config.blur && !bakedBlur ? `blur(${config.blur}px)` : ''
   }
   function sizeCanvas(canvas: HTMLCanvasElement, pad: number, photo: boolean) {
     const w = width + 2 * pad, h = height + 2 * pad
@@ -171,6 +173,7 @@ export function createBackdrop(container: HTMLElement, signal: AbortSignal,
   function setupRaster(decoded: HTMLImageElement | HTMLVideoElement, iw: number, ih: number, isVideo: boolean) {
     const canvas = doc.createElement('canvas'), ctx = canvas.getContext('2d')
     if (!ctx) { unavailable(isVideo ? 'video' : 'image'); return }
+    bakedBlur = !isVideo && !animatedImage && typeof ctx.filter === 'string'
     attach(canvas)
     animated = isVideo
     paint = () => {
@@ -179,6 +182,15 @@ export function createBackdrop(container: HTMLElement, signal: AbortSignal,
       ctx.setTransform(sx, 0, 0, sy, pad * sx, pad * sy)
       ctx.clearRect(-pad, -pad, width + 2 * pad, height + 2 * pad)
       drawImage(ctx, decoded, iw, ih, imageGeometry(width, height, iw, ih, placement)!, width, height, pad, placement.mode === 'tile')
+      if (bakedBlur && config!.blur) {
+        // Blur the assembled edges once, in backing pixels; filtering each strip would leave seams.
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.filter = `blur(${config!.blur * Math.sqrt(sx * sy)}px)`
+        ctx.globalCompositeOperation = 'copy'
+        ctx.drawImage(canvas, 0, 0)
+        ctx.globalCompositeOperation = 'source-over'
+        ctx.filter = 'none'
+      }
     }
   }
   function setupNativeImage(decoded: HTMLImageElement) {
