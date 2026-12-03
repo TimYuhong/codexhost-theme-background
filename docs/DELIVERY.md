@@ -41,6 +41,17 @@ Desktop 在独立 OS 测试账户或 VM 中启动。Web 使用新 Chrome 用户�
 
 可以在 Elements 查 `.tb-desktop-layer`、`.tb-web-layer`、`[data-cx-web-ext-mount="theme-background"]`。从实际绘制节点读取 `backgroundColor`、`backdropFilter`、`webkitTextStrokeWidth` 和 `fontFamily`。只读核对临时 Host 的 `settings.json`，分别观测关闭管理页、热禁用和卸载。切换语言时保留焦点，头像、窗口菜单和其他插件的交互维持正常。
 
+## 滚动与打字性能深度优化 + 紧凑水獭计时气泡（v1.1.6）
+
+基线为 `671c45d`（`v1.1.5`），依次合入并验证以下优化并升级至 `v1.1.6`：
+1. **紧凑型水獭思考计时气泡**：移除水獭气泡中的 `"思考中" / "已完成"` 文案，仅保留左侧 `[3×3 像素点阵旋转/完成绿勾 + 等宽计时]` 紧凑胶囊并收紧偏移，避免与 CodexHost 输入框上方居中的 `ChangesDock`（「查看变更」）胶囊重叠。
+2. **任务执行期滚动流畅度优化**：将 Desktop 与 Web 根级/壳层/列容器上的所有后代 `:has()` 选择器替换为轻量 JS 宿主标记，消除流式输出期间的 `RecalcStyle` 风暴；缓存高频宿主/会话流/运行态/输入区 DOM 引用，在 `MutationObserver` 中对流式消息子树走 O(1) 跳过，并拆分轻量 `syncPet()` / `syncColumns()` / `syncLayout()` 路径；为 Web 会话区与侧栏底板伪元素增加 `transform: translateZ(0)` 独立合成层；静态非动图壁纸的 `blur > 0` 改为单次 Canvas 离屏烘焙，消除滚动时逐帧 CSS `filter: blur()` 重算（动态壁纸保持 2048px / 60fps 无损渲染）；水獭执行态屏幕呼吸改用 `steps(2, end)` 并收窄 `will-change`，新增 `wheel` 触发 + `scroll` 续期的 180ms 静默防抖，手动滚动暂停 100ms 计时写入且不影响自动跟底。
+3. **输入框打字流畅度优化**：缓存编辑器节点并在 `MutationObserver` 中 O(1) 跳过 Lexical/编辑器内部节点变更与 Web 编辑器 `data-phase` 切换，同时为 Desktop 活跃检测增加尾部 4 节点快路径；拆分水獭 `input` / `keydown` 监听、使用 `typingExtended` 复用来回计时器（避免每次击键重建定时器）并将点击探测限定为 `<button>`；将水獭打字态 6 组互质 SVG 子动画统一至 `280ms` 同频像素时钟（执行态统一至 `350ms`），为 `.tb-otter-stage` 补齐 `contain: layout style`，并为 Web `[data-composer-card]::before` 补齐 `translateZ(0)` 与 `[data-input-scroll]` `contain: style`。
+
+自动检查环境为 Windows、Node 24.22.1、pnpm 10.32.1（Corepack）、Python 3.12.7。`typecheck`、`test`（**95/95** 通过）、`manifest`（指定独立参考目录真实 Host Zod schema）、`build`、`verify`、`python scripts/pack.py`、双项残留扫描（均为 0 命中）及 `git diff --check` 全量通过；无头 Chrome 模拟长会话流式滚动与连续打字基准测试均验证帧率显著提升且零报错。
+
+八个核心文件大小（B）：`manifest.json` 7639、`LICENSE` 1095、`page.mjs` 154643、`page.css` 36850、`desktop.js` 68172、`desktop.css` 89985、`web.mjs` 63809、`web.css` 116549。dist/ZIP 均为 16 个文件；ZIP 为 `release/theme-background-1.1.6.zip`，**1,377,920 B**，SHA-256 为 `16379c16d43cf3fc0777ca71bb867f6dce6ac5cd42ad1f8fcda8be302626d43c`。生成物不提交。
+
 ## CodexHost 0.29.0 兼容修复 + 方案 B UI 重设计 + 性能瘦身与挂件升级（v1.1.5）
 
 基线为 `86601b7`（`v1.1.4`），依次合入并验证以下改动并升级至 `v1.1.5`：
