@@ -420,17 +420,24 @@ export function createOtterPet(
       }, delay)
     }
 
+    let typingExtended = false
+
     const setMood = (mood: OtterMood, durationMs = 0) => {
       if (life.signal.aborted || isDocumentHidden(doc)) return
       moodTimer = clearTimeoutRef(moodTimer)
-      container.dataset.tbPetMood = mood
+      if (mood !== 'typing') typingExtended = false
+      if (container.dataset.tbPetMood !== mood) container.dataset.tbPetMood = mood
       if (durationMs > 0 && win) {
         moodTimer = win.setTimeout(() => {
           moodTimer = undefined
-          if (!life.signal.aborted) {
-            container.dataset.tbPetMood = baseMood()
-            if (!working) scheduleIdleQuirk()
+          if (life.signal.aborted) return
+          if (mood === 'typing' && typingExtended) {
+            typingExtended = false
+            setMood('typing', durationMs)
+            return
           }
+          container.dataset.tbPetMood = baseMood()
+          if (!working) scheduleIdleQuirk()
         }, durationMs)
       }
     }
@@ -566,14 +573,25 @@ export function createOtterPet(
       setMood('hop', 720)
       triggerSpark()
     }
-    const onTyping = (event: Event) => {
-      if (container.dataset.tbPetMood !== 'hop') setMood('typing', 1100)
-      if (event.type === 'keydown' && (event as KeyboardEvent).key === 'Enter') scheduleSubmitProbe()
+    const onInput = () => {
+      if (life.signal.aborted || isDocumentHidden(doc) || container.dataset.tbPetMood === 'hop') return
+      if (container.dataset.tbPetMood === 'typing' && moodTimer !== undefined) {
+        typingExtended = true
+        return
+      }
+      typingExtended = false
+      setMood('typing', 1100)
+    }
+    const onKeydown = (event: Event) => {
+      if ((event as KeyboardEvent).key === 'Enter') scheduleSubmitProbe()
     }
     const onFocusIn = () => {
       if (container.dataset.tbPetMood === 'idle') setMood('peek', 640)
     }
-    const onComposerClick = () => { scheduleSubmitProbe() }
+    const onComposerClick = (event: Event) => {
+      const target = event.target as Element | null
+      if (!target || typeof target.closest !== 'function' || target.closest('button')) scheduleSubmitProbe()
+    }
     const onScroll = (event: Event) => {
       if (!detectActivity || !win || life.signal.aborted || isDocumentHidden(doc)) return
       // Host tail-follow also scrolls; only wheel intent starts muting, then scroll extends it.
@@ -614,8 +632,8 @@ export function createOtterPet(
     const opts = { signal: life.signal, passive: true } as const
     container.addEventListener('click', onPetClick, { signal: life.signal })
     container.addEventListener('pointerdown', e => e.stopPropagation(), { signal: life.signal })
-    listenerTarget.addEventListener('input', onTyping, opts)
-    listenerTarget.addEventListener('keydown', onTyping, opts)
+    listenerTarget.addEventListener('input', onInput, opts)
+    listenerTarget.addEventListener('keydown', onKeydown, opts)
     listenerTarget.addEventListener('focusin', onFocusIn, opts)
     if (detectActivity) listenerTarget.addEventListener('click', onComposerClick, opts)
     watchScrolling(isDocumentHidden(doc))

@@ -488,11 +488,19 @@ test('otter composer pet mounts official silhouette, reacts to typing and clicks
   assert.equal(svg.children[3].children[2].attrs.get('d'), OTTER_BODY_PATH)
   assert.equal(svg.children[0].children[5].attrs.get('d'), OTTER_ACCENT_PATH)
 
-  // Typing triggers typing mood, then settles back to idle
+  // Typing triggers typing mood, coalesces rapid keystrokes without timer churn, then settles back to idle
   hostEl.dispatchEvent(new Event('input'))
   assert.equal(petBox.dataset.tbPetMood, 'typing')
-  for (const fn of [...timers.values()]) fn()
-  timers.clear()
+  const firstTimerCount = timers.size
+  for (let i = 0; i < 40; i++) {
+    hostEl.dispatchEvent(Object.assign(new Event('keydown'), { key: 'a' }))
+    hostEl.dispatchEvent(new Event('input'))
+  }
+  assert.equal(timers.size, firstTimerCount, 'rapid keystrokes reuse the active typing timer without churn')
+  // First expiry re-arms once because more keys arrived; second quiet expiry settles to idle.
+  for (const [id, fn] of [...timers]) { timers.delete(id); fn() }
+  assert.equal(petBox.dataset.tbPetMood, 'typing')
+  for (const [id, fn] of [...timers]) { timers.delete(id); fn() }
   assert.equal(petBox.dataset.tbPetMood, 'idle')
 
   // Click triggers hop + sparkle without propagating

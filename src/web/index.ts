@@ -36,6 +36,7 @@ export function activate(api: WebApi): Dispose {
   const columnMarks = new Map<Element, Set<string>>()
   let cachedApp: Element | null = null, cachedFlow: Element | null = null, cachedRunningEl: Element | null = null
   let cachedSessionEl: Element | null = null, cachedComposerSeat: Element | null = null, cachedComposerCard: Element | null = null
+  let cachedEditor: Element | null = null
   let cachedPageHost: Element | null = null, cachedSidebarEl: Element | null = null, cachedSidebarCol: Element | null = null
   function cacheHosts() {
     if (!cachedApp?.isConnected || !cachedApp.matches(APP)) cachedApp = doc.querySelector(APP)
@@ -43,6 +44,7 @@ export function activate(api: WebApi): Dispose {
     if (!cachedFlow?.isConnected) cachedFlow = (cachedSessionEl ?? doc).querySelector('[data-chat-flow]')
     if (!cachedComposerSeat?.isConnected) cachedComposerSeat = doc.querySelector(COMPOSER_SEAT)
     if (!cachedComposerCard?.isConnected) cachedComposerCard = (cachedComposerSeat ?? doc).querySelector(COMPOSER)
+    if (!cachedEditor?.isConnected) cachedEditor = (cachedComposerCard ?? cachedComposerSeat)?.querySelector('[data-composer-input], [contenteditable="true"]') ?? null
   }
   const detectWebActivity = () => {
     cacheHosts()
@@ -207,7 +209,10 @@ export function activate(api: WebApi): Dispose {
       for (const record of records) {
         if (record.type === 'attributes') {
           if (record.attributeName === 'data-conversation-session') needsPet = true
-          else {
+          else if (record.attributeName === 'data-phase' &&
+            (record.target === cachedEditor || (record.target.nodeType === 1 && (record.target as Element).hasAttribute('data-composer-input')))) {
+            continue
+          } else {
             if (record.attributeName === 'data-host-extension-page') cachedPageHost = null
             needsColumns = true
           }
@@ -223,9 +228,13 @@ export function activate(api: WebApi): Dispose {
         }
         if (cachedSidebarEl?.isConnected && cachedSidebarCol?.contains(record.target)) continue
         if (cachedComposerSeat?.contains(record.target)) {
+          if (!cachedEditor?.isConnected) cachedEditor = (cachedComposerCard ?? cachedComposerSeat).querySelector('[data-composer-input], [contenteditable="true"]')
+          if (cachedEditor?.contains(record.target)) continue
           for (const node of [...record.addedNodes, ...record.removedNodes]) {
-            if (node.nodeType === 1 && ((node as Element).matches(`${PET_WATCH}, ${WEB_STOP_BTN}`) ||
-              (node as Element).querySelector(`${PET_WATCH}, ${WEB_STOP_BTN}`))) needsPet = true
+            if (node.nodeType !== 1) continue
+            const el = node as Element
+            if (SKIP_SCAN_TAGS.has(el.tagName) && el.tagName !== 'SVG' && el.tagName !== 'RECT') continue
+            if (el.matches(`${PET_WATCH}, ${WEB_STOP_BTN}`) || el.querySelector(`${PET_WATCH}, ${WEB_STOP_BTN}`)) needsPet = true
           }
           continue
         }

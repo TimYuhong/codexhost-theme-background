@@ -138,6 +138,9 @@ test('streaming ancestors use Host marks and working SVGs use discrete animation
     const css = readFileSync(`src/${target}/${target}.css`, 'utf8')
     assert.doesNotMatch(css, /\r/)
     assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-mood="working"] .tb-otter-keyglow {'), /tb-otter-screen-pulse 1\.4s steps\(2, end\)/)
+    assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-mood="typing"] .tb-otter-paw-l {'), /tb-otter-pat 0\.56s steps\(2, end\)/)
+    assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-mood="typing"] .tb-otter-tail {'), /tb-otter-tail-happy 1\.12s steps\(2, end\)/)
+    assert.match(cssRule(css, '.tb-otter-pet .tb-otter-stage {'), /contain: layout style/)
     const bubble = 'html:not([data-codexhost-window-hidden]) .tb-otter-pet:not([data-tb-pet-hidden]) .tb-otter-bubble:not([hidden])[data-tb-bubble-state="working"]'
     assert.match(cssRule(css, `${bubble} {`), /will-change: transform/)
     assert.match(cssRule(css, `${bubble} .tb-otter-cell-lit {`), /will-change: opacity/)
@@ -155,6 +158,8 @@ test('streaming ancestors use Host marks and working SVGs use discrete animation
       assert.equal((css.match(/html:has\(/g) ?? []).length, 2)
       assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"]::before {'), /transform: translateZ\(0\)/)
       assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"]:not([data-phone-drawer] *, [data-shell-overlay] *)::before {'), /transform: translateZ\(0\)/)
+      assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-input] [data-composer-card]::before {\n  background:'), /transform: translateZ\(0\)/)
+      assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-input] [data-composer-card] [data-input-scroll] {'), /contain: style/)
     }
   }
 })

@@ -82,10 +82,11 @@ for (const { target, hasFlow } of [{ target: 'web', hasFlow: true }, { target: '
   const phase = el({ 'data-phase': 'active' }), slot = el(), session = el({ 'data-conversation-content': '', 'data-conversation-session': 's1', 'data-app-shell-active-page': 'true', 'data-thread-id': 's1' })
   const flow = el(hasFlow ? { 'data-chat-flow': '' } : {}), running = el({ 'data-chat-running': '' })
   const seat = el({ 'data-composer-seat': '', 'data-codex-composer-root': '' }), composer = el({ 'data-composer-card': '', 'data-composer-surface-variant': 'chat' })
+  const editor = el({ 'data-composer-input': '', 'contenteditable': 'true', 'data-phase': 'idle' })
   root.append(body); body.append(app); app.append(frame); frame.append(nav, main); main.append(backing, sidebarCol, center)
   // Web columns are direct app children; Desktop's shell owns the same chat subtree.
   if (target === 'web') app.append(sidebarCol, center)
-  sidebarCol.append(sidebar); center.append(phase); phase.append(slot); slot.append(session); session.append(flow, seat); seat.append(composer); flow.append(running)
+  sidebarCol.append(sidebar); center.append(phase); phase.append(slot); slot.append(session); session.append(flow, seat); seat.append(composer); composer.append(editor); flow.append(running)
   const observers: { callback: (records: unknown[]) => void; targets: { node: unknown; options: MutationObserverInit }[] }[] = []
   class Observer {
     targets: { node: unknown; options: MutationObserverInit }[] = []
@@ -153,6 +154,15 @@ for (const { target, hasFlow } of [{ target: 'web', hasFlow: true }, { target: '
     const fragment = el({ 'data-stream-leaf': '' }); p.append(fragment); emit(p, [fragment])
     assert.equal(message.queries + p.queries + message.closestCalls + p.closestCalls, 0)
   }
+  const editorScansBefore = root.queries
+  for (let i = 0; i < 200; i++) {
+    const line = el({ 'data-stream-leaf': '' }, 'P'), chunk = el({ 'data-stream-leaf': '' }, 'SPAN')
+    line.append(chunk); editor.append(line); emit(editor, [line])
+    editor.setAttribute('data-phase', i % 2 ? 'drafting' : 'idle'); emit(editor, [], [], 'data-phase')
+    line.remove(); emit(editor, [], [line])
+    assert.equal(line.queries + chunk.queries + line.closestCalls + chunk.closestCalls, 0)
+  }
+  assert.equal(root.queries, editorScansBefore, 'typing inside composer editor never scans document or column layout')
   assert.deepEqual({ updates: stats.updates, applies: stats.applies, effective: stats.effective, sync: stats.petSync }, before)
   const documentScans = root.queries
   for (let i = 0; i < 200; i++) assert.equal(stats.detect().active, true)

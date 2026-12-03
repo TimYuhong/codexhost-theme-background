@@ -37,10 +37,12 @@ function activate(api: DesktopApi): Dispose {
   const forced = win.matchMedia('(forced-colors: active)')
   const reduced = win.matchMedia('(prefers-reduced-transparency: reduce)')
   const marks = new Set<string>(), shellMarks = new Set<string>(), media = createMediaStore()
-  let cachedPage: Element | null = null, cachedComposerRoot: Element | null = null, cachedFlow: Element | null = null, cachedRunningEl: Element | null = null
+  let cachedPage: Element | null = null, cachedComposerRoot: Element | null = null, cachedEditor: Element | null = null
+  let cachedFlow: Element | null = null, cachedRunningEl: Element | null = null
   function cacheHosts() {
     if (!cachedPage?.isConnected) cachedPage = doc.querySelector(ACTIVE_PAGE)
     if (!cachedComposerRoot?.isConnected) cachedComposerRoot = (cachedPage ?? doc).querySelector(DESKTOP_COMPOSER_ROOT)
+    if (!cachedEditor?.isConnected) cachedEditor = cachedComposerRoot?.querySelector('[data-composer-input], [contenteditable="true"], textarea') ?? null
     if (!cachedFlow?.isConnected) cachedFlow = (cachedPage ?? doc).querySelector('[data-chat-flow]')
   }
   const detectDesktopActivity = () => {
@@ -48,7 +50,12 @@ function activate(api: DesktopApi): Dispose {
     const scope = cachedPage ?? doc
     const sessionKey = cachedPage?.getAttribute('data-thread-id') ?? cachedPage?.getAttribute('data-conversation-session') ?? undefined
     if (!cachedRunningEl?.isConnected || !cachedRunningEl.matches(DESKTOP_RUNNING_SEL)) {
-      cachedRunningEl = (cachedFlow ?? scope).querySelector('[data-chat-running]') ?? scope.querySelector(DESKTOP_RUNNING_SEL)
+      cachedRunningEl = null
+      let tail = cachedFlow?.lastElementChild
+      for (let i = 0; tail && i < 4; i++, tail = tail.previousElementSibling) {
+        if (tail.hasAttribute('data-chat-running')) { cachedRunningEl = tail; break }
+      }
+      cachedRunningEl ??= (cachedFlow ?? scope).querySelector('[data-chat-running]') ?? scope.querySelector(DESKTOP_RUNNING_SEL)
     }
     const runningEl = cachedRunningEl
     if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent) }
@@ -169,7 +176,7 @@ function activate(api: DesktopApi): Dispose {
         else if (item.attributeName === 'data-codexhost-settings-open' || item.attributeName === 'data-app-shell-surface-backing' ||
           item.attributeName === 'data-app-shell-main-surface' || item.attributeName === 'data-app-shell-frame') needsLayout = true
         else {
-          if (item.attributeName === 'data-app-shell-active-page') cachedPage = cachedComposerRoot = cachedFlow = cachedRunningEl = null
+          if (item.attributeName === 'data-app-shell-active-page') cachedPage = cachedComposerRoot = cachedEditor = cachedFlow = cachedRunningEl = null
           needsPet = true
         }
         continue
@@ -186,10 +193,15 @@ function activate(api: DesktopApi): Dispose {
       const target = item.target.nodeType === 1 ? item.target as Element : null
       const top = target === doc.body || target === root || target?.id === 'root' || target === anchorEl || !!target?.matches(SHELL_LAYOUT)
       if (cachedComposerRoot?.contains(item.target)) {
+        if (!cachedEditor?.isConnected) cachedEditor = cachedComposerRoot.querySelector('[data-composer-input], [contenteditable="true"], textarea')
+        if (cachedEditor?.contains(item.target)) continue
         if (target?.matches(DESKTOP_RUNNING_SEL)) needsPet = true
         for (const node of [...item.addedNodes, ...item.removedNodes]) {
-          if (node.nodeType === 1 && ((node as Element).matches(`${DESKTOP_PET_WATCH}, ${DESKTOP_RUNNING_SEL}`) ||
-            (node as Element).querySelector(`${DESKTOP_PET_WATCH}, ${DESKTOP_RUNNING_SEL}`))) needsPet = true
+          if (node.nodeType !== 1) continue
+          const el = node as Element
+          if (SKIP_SCAN_TAGS.has(el.tagName)) continue
+          if (el.matches(`${DESKTOP_PET_WATCH}, ${DESKTOP_RUNNING_SEL}`) ||
+            el.querySelector(`${DESKTOP_PET_WATCH}, ${DESKTOP_RUNNING_SEL}`)) needsPet = true
         }
         continue
       }
