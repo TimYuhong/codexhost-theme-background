@@ -19,7 +19,7 @@ const PET_ANCHORS = [
   '[data-composer-top-bar]',
   COMPOSER,
 ] as const
-const PET_WATCH = '[data-testid="todo-panel"], [data-queue-dock], [data-composer-top-bar], [data-composer-card]'
+const PET_WATCH = '[data-testid="todo-panel"], [data-queue-dock], [data-composer-top-bar], [data-composer-card], [role="status"], [data-lulu-changes], .lulu-running-changes'
 const ACTIVITY_WATCH = '[data-chat-running], [data-conversation-session]'
 const WEB_STOP_BTN = '[data-toolbar-fixed="end"] button svg rect[width="10"][height="10"]'
 const STRUCTURE_WATCH = `${APP}, ${COMPOSER_SEAT}, ${PET_WATCH}, ${ACTIVITY_WATCH}, [data-chat-flow], [data-conversation-content], [data-host-extension-page="theme-background"], [data-cx-region="sidebar"], [data-web-extensions], [data-web-extension-detail]`

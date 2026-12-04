@@ -24,7 +24,7 @@ const DESKTOP_COMPOSERS = [
   DESKTOP_RAIL_ACTIVE,
   DESKTOP_SURFACE,
 ] as const
-const DESKTOP_PET_WATCH = '[data-composer-rail], [data-composer-rail-item], [data-composer-surface-variant]'
+const DESKTOP_PET_WATCH = '[data-composer-rail], [data-composer-rail-item], [data-composer-surface-variant], [role="status"], [data-lulu-changes], .lulu-running-changes'
 const DESKTOP_RUNNING_SEL = '[data-chat-running], [data-turn-status="running"], [data-composer-stop]'
 const DESKTOP_STOP_BTN = '[data-composer-stop], button:is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="Interrupt" i], [aria-label*="中断"])'
 const ACTIVE_PAGE = '[data-app-shell-active-page="true"]'

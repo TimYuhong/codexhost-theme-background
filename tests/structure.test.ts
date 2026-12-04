@@ -102,12 +102,13 @@ for (const { target, hasFlow } of [{ target: 'web', hasFlow: true }, { target: '
     createElement: (tag: string) => el({}, tag.toUpperCase()),
   })
   const stats = { config: { ...DEFAULT, schemeOverride: 'dark' }, effective: 0, updates: 0, applies: 0, petSync: 0,
+    reread: () => {},
     activity: {} as { active: boolean; sessionKey?: string }, detect: (() => ({})) as () => { active: boolean; sessionKey?: string } }
   const stubs: Record<string, string> = {
     'effects.ts': `export const createEffects = () => ({ effective() { __tbTest.effective++; return __tbTest.config }, fontReady: false, adopt() {}, notice() {}, focus() {}, dispose() {} })`,
     'media-db.ts': `export const createMediaStore = () => ({ close() {} })`,
     'backdrop-layer.ts': `export const createBackdrop = () => ({ update() { __tbTest.updates++ }, setVisible() {}, dispose() {} })`,
-    'sync.ts': `export const equal = (a,b) => a === b; export const openNotices = () => ({ close() {} }); export const watchFocus = () => () => {}; export const readSettings = () => ({ read: async () => {}, dispose() {} })`,
+    'sync.ts': `export const equal = (a,b) => a === b; export const openNotices = () => ({ close() {} }); export const watchFocus = () => () => {}; export const readSettings = (_storage, changed) => { __tbTest.reread = () => changed({ state: 'ready', config: __tbTest.config }); return { read: async () => {}, dispose() {} } }`,
     'otter-pet.ts': `export const parseHostElapsedMs = () => undefined; export function createOtterPet(doc, selectors, mount, input, options) { let host; __tbTest.detect = options.detectActivity; return { sync() { __tbTest.petSync++; host = doc.querySelector(input); __tbTest.activity = options.detectActivity() }, isHealthy: () => !!host?.isConnected, hasLostHost: () => !!host && !host.isConnected, dispose() {} } }`,
     'chrome.ts': `export const DARK_ATTR='data-ds-dark-theme', THEME_SOURCE='data-ds-theme-source'; export const createWindowChrome = () => ({ update() {}, dispose() {} })`,
   }

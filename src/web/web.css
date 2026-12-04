@@ -782,6 +782,18 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
   z-index: 7;
   contain: layout style;
 }
+.tb-otter-pet .tb-otter-bubble[data-tb-bubble-placement="above"] {
+  right: 0;
+  bottom: calc(100% + 4px + var(--tb-bubble-lift, 0px));
+}
+.tb-otter-pet .tb-otter-bubble[data-tb-bubble-placement="above"] .tb-otter-trail-md {
+  right: 22px;
+  bottom: -8px;
+}
+.tb-otter-pet .tb-otter-bubble[data-tb-bubble-placement="above"] .tb-otter-trail-sm {
+  right: 26px;
+  bottom: -14px;
+}
 .tb-otter-pet .tb-otter-bubble[hidden] { display: none; }
 .tb-otter-pet .tb-otter-pill {
   --tl-color: var(--tb-text, var(--dsw-alias-label-primary, CanvasText));
@@ -868,12 +880,32 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
   display: block;
   width: 46px;
   height: 12px;
+  transform-origin: 2px 8px;
   fill: none;
   stroke: var(--ll-color);
   stroke-width: 1;
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0.65;
+}
+.tb-otter-pet .tb-otter-flight svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tb-otter-pet:not([data-tb-pet-hidden]) .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {
+  animation: tb-otter-flight 3.8s ease-in-out infinite;
+}
+.tb-otter-pet[data-tb-pet-mood="typing"] .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {
+  animation-play-state: paused;
+}
+.tb-otter-pet[data-tb-pet-scrolling] .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {
+  animation-play-state: paused;
+}
+@keyframes tb-otter-flight {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  32% { transform: translate3d(0.4px, -0.5px, 0) rotate(-3.2deg); }
+  68% { transform: translate3d(-0.3px, 0.3px, 0) rotate(1.6deg); }
 }
 .tb-otter-pet .tb-otter-status {
   font-size: 10.5px;
@@ -925,7 +957,8 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
   100% { opacity: 0; transform: translate(6px, -20px) scale(0.8); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tb-otter-pet .tb-otter-spark-pop { animation: none !important; }
+  .tb-otter-pet .tb-otter-spark-pop,
+  .tb-otter-pet .tb-otter-flight { animation: none !important; }
 }
 @media (max-width: 420px) {
   [data-composer-card] > .tb-otter-pet,

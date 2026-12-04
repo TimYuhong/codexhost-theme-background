@@ -12,6 +12,14 @@ const WORK_SPARKS = ['⚡', '✦', '✧'] as const
 const DONE_HOLD_MS = 1800
 const IDLE_MIN_MS = 11000
 const IDLE_SPAN_MS = 7000
+const BUBBLE_SCOPE_SEL = '[data-composer-seat], [data-codex-composer-root]'
+const BUBBLE_OBSTACLE_SEL = '[role="status"], [data-lulu-changes], .lulu-running-changes, button, a'
+const BUBBLE_ENTER_GAP = 10
+const BUBBLE_EXIT_GAP = 22
+const BUBBLE_SIDE_OFFSET = 8
+const BUBBLE_SIDE_BOTTOM = 13
+const BUBBLE_ABOVE_GAP = 4
+const BUBBLE_CLEARANCE_Y = 8
 
 /**
  * 3x3 orbital dot-matrix and completion mark adapted for zero-dependency Vanilla TS/Canvas from
@@ -479,6 +487,9 @@ export function createOtterPet(
   let clockElement: Element | undefined
   let animFrame: number | undefined
   let animTimer: number | undefined
+  let layoutFrame: number | undefined
+  let resizeObserver: ResizeObserver | undefined
+  let observedNodes = new Set<Element>()
   let doneTimer: number | undefined
   let probeTimer: number | undefined
   let scrollTimer: number | undefined
@@ -523,6 +534,18 @@ export function createOtterPet(
     clockElement = undefined
   }
 
+  function clearLayoutCheck() {
+    if (layoutFrame !== undefined) win?.cancelAnimationFrame(layoutFrame)
+    layoutFrame = undefined
+  }
+
+  function disconnectResize() {
+    clearLayoutCheck()
+    resizeObserver?.disconnect()
+    resizeObserver = undefined
+    observedNodes.clear()
+  }
+
   function clearTimers() {
     moodTimer = clearTimeoutRef(moodTimer)
     sparkTimer = clearTimeoutRef(sparkTimer)
@@ -532,11 +555,13 @@ export function createOtterPet(
     scrollTimer = clearTimeoutRef(scrollTimer)
     clockTimer = clearIntervalRef(clockTimer)
     disconnectClock()
+    clearLayoutCheck()
     clearAnimTimer()
   }
 
   function unmount() {
     clearTimers()
+    disconnectResize()
     syncBubbleView = undefined
     petLife?.abort()
     petLife = undefined
@@ -646,10 +671,13 @@ export function createOtterPet(
     status.className = 'tb-otter-status'
     const copy = doc.createElement('span')
     copy.className = 'tb-otter-copy'
-    const flight = el(doc, 'svg', { class: 'tb-otter-flight', viewBox: '0 0 46 12', 'aria-hidden': 'true', focusable: 'false' },
+    // Animate one tiny HTML wrapper around the unified trail + plane SVG like a tethered kite.
+    const flight = doc.createElement('span')
+    flight.className = 'tb-otter-flight'
+    flight.append(el(doc, 'svg', { viewBox: '0 0 46 12', 'aria-hidden': 'true', focusable: 'false' },
       el(doc, 'path', { d: 'M1 8C11 8 12 3 28 5', 'stroke-dasharray': '2 3' }),
       el(doc, 'path', { d: 'M32 4L44 1L40 10L37 6L32 4Z M37 6L44 1' }),
-    )
+    ))
     copy.append(flight, status)
     pill.append(lattice, copy, clock)
     const chinese = (doc.documentElement?.lang || win?.navigator?.language || 'zh').toLowerCase().startsWith('zh')
@@ -826,11 +854,111 @@ export function createOtterPet(
       }, 1000)
     }
 
+    const clearBubblePlacement = () => {
+      if ('tbBubblePlacement' in bubble.dataset) delete bubble.dataset.tbBubblePlacement
+      bubble.style?.removeProperty?.('--tb-bubble-lift')
+    }
+
+    const syncObservedNodes = (nodes: Iterable<Element>) => {
+      if (!resizeObserver) return
+      const nextSet = new Set<Element>()
+      for (const el of nodes) nextSet.add(el)
+      for (const el of observedNodes) {
+        if (!nextSet.has(el)) resizeObserver.unobserve(el)
+      }
+      for (const el of nextSet) {
+        if (!observedNodes.has(el)) resizeObserver.observe(el)
+      }
+      observedNodes = nextSet
+    }
+
+    const updateBubblePlacement = () => {
+      if (life.signal.aborted || bubble.hidden || isDocumentHidden(doc) || !host) return
+      if (typeof container.getBoundingClientRect !== 'function') return
+      const petRect = container.getBoundingClientRect()
+      const pillRect = typeof pill.getBoundingClientRect === 'function' ? pill.getBoundingClientRect() : null
+      const pillW = pill.offsetWidth || pillRect?.width || 0
+      const pillH = pill.offsetHeight || pillRect?.height || 0
+      if (!petRect || petRect.width <= 0 || pillW <= 0 || pillH <= 0) return
+
+      const scope = (typeof host.closest === 'function' ? host.closest<HTMLElement>(BUBBLE_SCOPE_SEL) : null) ?? host.parentElement
+      const watchTargets: Element[] = [host, pill]
+      if (scope && scope !== host) watchTargets.push(scope)
+
+      // Measure relative to the virtual default (left-of-otter) box so lifting above never oscillates.
+      const isAbove = bubble.dataset.tbBubblePlacement === 'above'
+      const gap = isAbove ? BUBBLE_EXIT_GAP : BUBBLE_ENTER_GAP
+      const sideRight = petRect.left - BUBBLE_SIDE_OFFSET
+      const sideLeft = sideRight - pillW
+      const sideBottom = petRect.bottom - BUBBLE_SIDE_BOTTOM
+      const sideTop = sideBottom - pillH
+
+      let collide = false
+      let highestObstacleTop = Number.POSITIVE_INFINITY
+      const scopeRect = scope && typeof scope.getBoundingClientRect === 'function' ? scope.getBoundingClientRect() : null
+      if (scopeRect && scopeRect.width > 0 && sideLeft < scopeRect.left + (isAbove ? 18 : 6)) {
+        collide = true
+      }
+      if (scope && typeof scope.querySelectorAll === 'function') {
+        for (const el of scope.querySelectorAll<HTMLElement>(BUBBLE_OBSTACLE_SEL)) {
+          if (el === host || el === container || host.contains?.(el) || el.contains?.(host) || container.contains?.(el)) continue
+          if (typeof el.closest === 'function' && el.closest('[hidden]')) continue
+          if (typeof el.getBoundingClientRect !== 'function') continue
+          const r = el.getBoundingClientRect()
+          if (r.width <= 0 || r.height <= 0) continue
+          if (r.bottom <= sideTop - 4 || r.top >= sideBottom + 4) continue
+          watchTargets.push(el)
+          if (r.right + gap > sideLeft && r.left - gap < sideRight) {
+            collide = true
+            if (r.top < highestObstacleTop) highestObstacleTop = r.top
+          }
+        }
+      }
+      syncObservedNodes(watchTargets)
+
+      if (collide) {
+        if (!isAbove) bubble.dataset.tbBubblePlacement = 'above'
+        const defaultAboveBottom = petRect.top - BUBBLE_ABOVE_GAP
+        const lift = Number.isFinite(highestObstacleTop)
+          ? Math.max(0, Math.ceil(defaultAboveBottom - (highestObstacleTop - BUBBLE_CLEARANCE_Y)))
+          : 0
+        if (lift > 0) bubble.style?.setProperty?.('--tb-bubble-lift', `${lift}px`)
+        else bubble.style?.removeProperty?.('--tb-bubble-lift')
+      } else if (isAbove) {
+        clearBubblePlacement()
+      }
+    }
+
+    const scheduleBubblePlacement = () => {
+      if (life.signal.aborted || bubble.hidden || isDocumentHidden(doc)) return
+      if (!win?.requestAnimationFrame) { updateBubblePlacement(); return }
+      if (layoutFrame !== undefined) return
+      layoutFrame = win.requestAnimationFrame(() => {
+        layoutFrame = undefined
+        updateBubblePlacement()
+      })
+    }
+
+    const ensureResizeObserver = () => {
+      if (resizeObserver || life.signal.aborted || !host) return
+      const RO = (win as (Window & { ResizeObserver?: typeof ResizeObserver }) | null)?.ResizeObserver
+      if (typeof RO !== 'function') return
+      resizeObserver = new RO(() => {
+        if (!bubble.hidden) scheduleBubblePlacement()
+      })
+      const scope = (typeof host.closest === 'function' ? host.closest<HTMLElement>(BUBBLE_SCOPE_SEL) : null) ?? host.parentElement
+      const initial: Element[] = [host, pill]
+      if (scope && scope !== host) initial.push(scope)
+      syncObservedNodes(initial)
+    }
+
     const showBubble = (state: 'working' | 'done') => {
       const stateChanged = bubble.dataset.tbBubbleState !== state || bubble.hidden
       if (bubble.dataset.tbBubbleState !== state) bubble.dataset.tbBubbleState = state
       renderClock()
       if (bubble.hidden) bubble.hidden = false
+      ensureResizeObserver()
+      updateBubblePlacement()
       if (stateChanged) {
         refreshAccent()
         syncAnimLoop()
@@ -841,6 +969,8 @@ export function createOtterPet(
       const wasVisible = !bubble.hidden
       if (wasVisible) bubble.hidden = true
       if ('tbBubbleState' in bubble.dataset) delete bubble.dataset.tbBubbleState
+      clearLayoutCheck()
+      clearBubblePlacement()
       if (wasVisible) syncAnimLoop()
     }
 
@@ -915,6 +1045,7 @@ export function createOtterPet(
     syncBubbleView = () => {
       refreshAccent()
       syncActivity()
+      if (!bubble.hidden) updateBubblePlacement()
       if (!detectActivity) paintFrame()
     }
 
@@ -963,11 +1094,13 @@ export function createOtterPet(
       if (!detectActivity || !win || life.signal.aborted || isDocumentHidden(doc)) return
       // Mute DOM clock writes and activity probes while scrolling; keep canvas playback continuous.
       if (event.type === 'scroll' && scrollTimer === undefined) return
+      if (scrollTimer === undefined) container.setAttribute('data-tb-pet-scrolling', '')
       clockTimer = clearIntervalRef(clockTimer)
       disconnectClock()
       scrollTimer = clearTimeoutRef(scrollTimer)
       scrollTimer = win.setTimeout(() => {
         scrollTimer = undefined
+        container.removeAttribute('data-tb-pet-scrolling')
         if (!life.signal.aborted && !isDocumentHidden(doc)) syncActivity()
       }, 180)
     }
@@ -980,6 +1113,7 @@ export function createOtterPet(
     }
     const onVis = () => {
       const hidden = isDocumentHidden(doc)
+      container.removeAttribute('data-tb-pet-scrolling')
       container.toggleAttribute('data-tb-pet-hidden', hidden)
       watchScrolling(hidden)
       if (hidden) {
@@ -998,6 +1132,7 @@ export function createOtterPet(
           showBubble('working')
           syncClockInterval()
         }
+        if (!bubble.hidden) updateBubblePlacement()
         syncAnimLoop()
       }
     }

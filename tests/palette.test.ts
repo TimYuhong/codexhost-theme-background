@@ -129,12 +129,19 @@ function cssRule(css: string, selector: string) {
   return css.slice(start).split('{')[1].split('}')[0]
 }
 
-test('zero :has() selectors, zero infinite CSS otter animations, and strict canvas containment across Web and Desktop', () => {
+test('zero :has() selectors, one bounded kite-flight animation, and strict canvas containment across Web and Desktop', () => {
   for (const target of ['web', 'desktop']) {
     const css = readFileSync(`src/${target}/${target}.css`, 'utf8')
     assert.doesNotMatch(css, /\r/)
     assert.doesNotMatch(css, /:has\(/, `${target}.css must not contain any :has() selectors`)
-    assert.doesNotMatch(css, /animation:[^;]*\binfinite\b/, `${target}.css must not run infinite CSS animations`)
+    const flightAnimation = 'animation: tb-otter-flight 3.8s ease-in-out infinite;'
+    assert.match(cssRule(css, '.tb-otter-pet:not([data-tb-pet-hidden]) .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {'), /animation: tb-otter-flight/)
+    assert.doesNotMatch(css.replace(flightAnimation, ''), /animation:[^;]*\binfinite\b/, `${target}.css permits only the unified kite-flight loop`)
+    assert.match(cssRule(css, '.tb-otter-pet .tb-otter-flight {'), /width: 46px;\s+height: 12px;\s+transform-origin: 2px 8px;/)
+    assert.doesNotMatch(css, /tb-otter-flight-plane/, `${target}.css must animate the unified trail+plane container as a whole`)
+    assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-mood="typing"] .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {'), /animation-play-state: paused/)
+    assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-scrolling] .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {'), /animation-play-state: paused/)
+    assert.match(cssRule(css, '.tb-otter-pet .tb-otter-bubble[data-tb-bubble-placement="above"] {'), /right: 0;\s+bottom: calc\(100% \+ 4px \+ var\(--tb-bubble-lift, 0px\)\);/)
     const scrollHint = 'html:not([data-codexhost-window-hidden]) body[data-cx-ext-theme-background-backdrop] [data-conversation-scroll] {\n  will-change: scroll-position;\n}'
     if (target === 'web') assert.ok(css.includes(scrollHint), 'only the visible, themed chat scroller receives a preparation hint')
     assert.doesNotMatch(css.replace(scrollHint, ''), /\bwill-change:/, `${target}.css must not promote every card or animation`)
@@ -156,6 +163,8 @@ test('zero :has() selectors, zero infinite CSS otter animations, and strict canv
 
 test('Web extension surfaces use stable anchors, one main plate and a readable detail shell', () => {
   const css = readFileSync('src/web/web.css', 'utf8')
+  assert.doesNotMatch(css, /data-cx-ext-theme-background-pet[\s\S]*\.lulu-running-changes/, 'must never push the Changes dock away from the composer')
+  assert.doesNotMatch(cssRule(css, 'html body:is([data-cx-ext-theme-background-tone], [data-cx-ext-theme-background-backdrop]) .lulu-running-changes {'), /margin-block-end|margin-bottom|position:|transform:/, 'Changes pill stays anchored in its native composer slot')
   const main = cssRule(css, '[data-cx-region="app"] [data-slot="main"] > :not([data-cx-region="conversation"], [data-plugins-section][data-standalone], [data-host-extension-page="theme-background"], [data-cx-web-ext-mount])')
   assert.match(main, /background: color-mix\(in srgb, var\(--tb-canvas\) var\(--tb-p-bg\), transparent\)/)
   const sticky = '[data-web-extensions] > [data-cx-ext-theme-background-ext-sticky]'

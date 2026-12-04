@@ -737,7 +737,11 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     const pill = bubble.children[0]
     assert.equal(pill.children.length, 3)
     const lattice = pill.children[0], copy = pill.children[1], status = copy.children[1], clock = pill.children[2]
-    assert.equal(copy.children[0].tag, 'svg', 'the decoration stays above the status, separate from the animated icon')
+    const flight = copy.children[0]
+    assert.equal(flight.className, 'tb-otter-flight')
+    assert.equal(flight.children.length, 1, 'trail and plane share one unified SVG inside the animated wrapper')
+    assert.equal(flight.children[0].tag, 'svg', 'the unified kite SVG stays above the status, separate from the animated icon')
+    assert.equal(flight.children[0].children.length, 2, 'unified SVG holds both the dashed kite line and paper plane paths')
     const latticeRun = lattice.children[0], latticeMark = lattice.children[1]
     assert.equal(bubble.hidden, true)
     assert.equal(intervals.size, 0)
@@ -786,6 +790,7 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     doc.dispatchEvent(new Event('wheel'))
     assert.equal(intervals.size, 0)
     assert.ok(clockObservers.every(o => !o.target), 'scrolling also suspends Host clock observation')
+    assert.ok(box.attrs.has('data-tb-pet-scrolling'))
     assert.equal(getEventListeners(doc, 'wheel').length, 1)
     now += 1900
     hostTime(87000)
@@ -797,6 +802,7 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     for (const [id, item] of [...timeouts]) { if (item.ms === 180) { timeouts.delete(id); item.fn() } }
     assert.equal(probes, beforeScroll + 1)
     assert.equal(clock.textContent, '1m 27s', 'quiet callback catches up immediately, without waiting for another tick')
+    assert.ok(!box.attrs.has('data-tb-pet-scrolling'))
     assert.equal([...intervals.values()][0].ms, 1000)
 
     // Clicking otter while working hops then returns to 'working'
@@ -1190,4 +1196,165 @@ test('BC carries only notices and rejects invalid messages; HTTP UUID fallback i
   context.after(() => { crypto.randomUUID = random })
   Object.defineProperty(crypto, 'randomUUID', { configurable: true, writable: true, value: undefined })
   assert.match(uuid(), UUID4)
+})
+
+test('otter bubble adapts relative to above-composer obstacles via ResizeObserver, preserves hysteresis, and restores on widen/dispose', () => {
+  type Rect = { left: number; right: number; top: number; bottom: number; width: number; height: number }
+  const rect = (left: number, top: number, width: number, height: number): Rect => ({
+    left, top, width, height, right: left + width, bottom: top + height,
+  })
+  const styleBag = () => {
+    const map = new Map<string, string>()
+    return {
+      setProperty(k: string, v: string) { map.set(k, v) },
+      removeProperty(k: string) { map.delete(k) },
+      getPropertyValue(k: string) { return map.get(k) ?? '' },
+    }
+  }
+  let paneWidth = 860
+  const changesWidth = 240
+  let changesHeight = 38
+  let changesVisible = true
+  let roDisconnected = false
+  let roCallback: (() => void) | undefined
+  const observed = new Set<unknown>()
+
+  // Dynamic relative geometry matching a centered ChangesDock pill & top-right otter on a composer card
+  const scopeRect = () => rect(0, 500, paneWidth, 160)
+  const petRect = () => rect(paneWidth - 18 - 68, 520, 68, 58)
+  const changesRect = () => {
+    if (!changesVisible) return rect(0, 0, 0, 0)
+    const cx = paneWidth / 2
+    return rect(cx - changesWidth / 2, 564 - changesHeight, changesWidth, changesHeight)
+  }
+
+  class MockRO {
+    constructor(cb: () => void) { roCallback = cb }
+    observe(el: unknown) { observed.add(el) }
+    unobserve(el: unknown) { observed.delete(el) }
+    disconnect() { roDisconnected = true; observed.clear() }
+  }
+
+  const frames = new Map<number, () => void>()
+  let nextFrame = 0
+  const win = Object.assign(new EventTarget(), {
+    __codexhostWindowHidden: false,
+    ResizeObserver: MockRO,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame(fn: () => void) { const id = ++nextFrame; frames.set(id, fn); return id },
+    cancelAnimationFrame(id: number) { frames.delete(id) },
+  })
+  const flushFrames = () => { for (const [id, fn] of [...frames]) { frames.delete(id); fn() } }
+
+  const changesPill = {
+    getBoundingClientRect: changesRect,
+    closest: () => null,
+    contains: () => false,
+  }
+  const scope = {
+    getBoundingClientRect: scopeRect,
+    querySelectorAll: () => [changesPill],
+  }
+  const composer: Record<string, unknown> = {
+    isConnected: true,
+    parentElement: scope,
+    closest: (sel: string) => sel.includes('data-composer-seat') ? scope : null,
+    contains: () => false,
+    matches: () => true,
+    setAttribute() {},
+    removeAttribute() {},
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  const makeEl = (tag: string): Record<string, unknown> => {
+    const node: Record<string, unknown> = {
+      tag,
+      className: '',
+      dataset: {} as Record<string, string>,
+      hidden: false,
+      isConnected: true,
+      style: styleBag(),
+      children: [] as unknown[],
+      classList: { add() {}, remove() {} },
+      setAttribute() {},
+      removeAttribute() {},
+      toggleAttribute() {},
+      addEventListener() {},
+      removeEventListener() {},
+      contains: () => false,
+      append(...kids: unknown[]) { (node.children as unknown[]).push(...kids) },
+      remove() { node.isConnected = false },
+    }
+    if (tag === 'div') {
+      node.offsetWidth = 176
+      node.offsetHeight = 32
+      node.getBoundingClientRect = () => node.className === 'tb-otter-pill' ? rect(0, 0, 176, 32) : petRect()
+    }
+    return node
+  }
+  const doc = Object.assign(new EventTarget(), {
+    defaultView: win,
+    visibilityState: 'visible',
+    documentElement: { lang: 'zh-CN', hasAttribute: () => false },
+    querySelector: (sel: string) => sel.includes('data-composer-card') ? composer : null,
+    createElement: (tag: string) => makeEl(tag),
+    createElementNS: (_ns: string, tag: string) => makeEl(tag),
+  }) as unknown as Document
+
+  let box!: Record<string, unknown>
+  const pet = createOtterPet(doc, '[data-composer-card]', () => {
+    box = makeEl('div')
+    box.getBoundingClientRect = petRect
+    return { container: box as unknown as HTMLElement, dispose() { box.isConnected = false } }
+  }, '[data-composer-card]', { detectActivity: () => ({ active: true, sessionKey: 'r1', elapsedMs: 12000 }) })
+
+  pet.sync(true)
+  const bubble = (box.children as Record<string, unknown>[])[3]
+  const bubbleDataset = bubble.dataset as Record<string, string>
+  const bubbleStyle = bubble.style as ReturnType<typeof styleBag>
+
+  // Wide pane (860px): changesRight = 550, sideLeft = 860-18-68-8-176 = 590 -> 40px gap -> stays left
+  assert.equal(bubbleDataset.tbBubblePlacement, undefined)
+  assert.equal(bubbleStyle.getPropertyValue('--tb-bubble-lift'), '')
+  assert.ok(observed.size >= 3, 'ResizeObserver watches scope, host, pill, and obstacle')
+
+  // Drag right preview panel wider -> pane narrows to 790px: changesRight = 515, sideLeft = 520 -> 5px (< 10px enter gap) -> moves above!
+  paneWidth = 790
+  roCallback?.(); flushFrames()
+  assert.equal(bubbleDataset.tbBubblePlacement, 'above')
+  assert.equal(bubbleStyle.getPropertyValue('--tb-bubble-lift'), '', '38px obstacle already has 10px clearance under default above placement')
+
+  // Taller 52px obstacle (e.g. scaled font or wrapped bar): obstacle top = 512 -> lifts 12px to keep 8px clearance
+  changesHeight = 52
+  roCallback?.(); flushFrames()
+  assert.equal(bubbleDataset.tbBubblePlacement, 'above')
+  assert.equal(bubbleStyle.getPropertyValue('--tb-bubble-lift'), '12px', 'lifts dynamically to preserve 8px vertical clearance above taller obstacles')
+  changesHeight = 38
+
+  // Drag slightly wider to 812px: changesRight = 526, sideLeft = 542 -> 16px (inside hysteresis band) -> stays above
+  paneWidth = 812
+  roCallback?.(); flushFrames()
+  assert.equal(bubbleDataset.tbBubblePlacement, 'above')
+
+  // Drag wider to 830px: changesRight = 535, sideLeft = 560 -> 25px (>= 22px exit gap) -> restores to left!
+  paneWidth = 830
+  roCallback?.(); flushFrames()
+  assert.equal(bubbleDataset.tbBubblePlacement, undefined)
+  assert.equal(bubbleStyle.getPropertyValue('--tb-bubble-lift'), '')
+
+  // Narrow screen with NO ChangesDock (e.g. phone 250px): sideLeft = -20 < 6 -> moves above; widening to 320px restores!
+  changesVisible = false
+  paneWidth = 250
+  roCallback?.(); flushFrames()
+  assert.equal(bubbleDataset.tbBubblePlacement, 'above')
+  assert.equal(bubbleStyle.getPropertyValue('--tb-bubble-lift'), '')
+  paneWidth = 320
+  roCallback?.(); flushFrames()
+  assert.equal(bubbleDataset.tbBubblePlacement, undefined)
+
+  pet.dispose()
+  assert.equal(roDisconnected, true, 'ResizeObserver disconnects cleanly on dispose')
 })
