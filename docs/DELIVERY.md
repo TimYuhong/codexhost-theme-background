@@ -41,6 +41,20 @@ Desktop 在独立 OS 测试账户或 VM 中启动。Web 使用新 Chrome 用户�
 
 可以在 Elements 查 `.tb-desktop-layer`、`.tb-web-layer`、`[data-cx-web-ext-mount="theme-background"]`。从实际绘制节点读取 `backgroundColor`、`backdropFilter`、`webkitTextStrokeWidth` 和 `fontFamily`。只读核对临时 Host 的 `settings.json`，分别观测关闭管理页、热禁用和卸载。切换语言时保留焦点，头像、窗口菜单和其他插件的交互维持正常。
 
+## 聊天滚动渲染修复、零 `:has()` 与 60fps Canvas 水獭执行卡片升级（v1.1.7）
+
+基线为 `50703b4`（`v1.1.6`），在 2026-12-04 完成以下整合修复、功能升级与新版预览图重拍，统一发布为 `v1.1.7`：
+
+1. **聊天滚动光栅化修复（Web / Tauri 壳）**：仅当扩展背景生效且无隐藏窗口属性（`html:not([data-codexhost-window-hidden])`）时，为 `[data-conversation-scroll]` 设置 `will-change: scroll-position`（背景禁用时移除，隐藏窗口时回退 `auto`），保留用户卡片与输入框毛玻璃设置，不为每个卡片额外分配合成层。按 npm CodexHost **0.33.0** 真实内嵌样式夹具（4892 节点长会话、卡片 `8 px` / 输入框 `3 px` 模糊、4K 虚拟视口 `3072×1728 × DPR 1.25` 预热后 6000 px 合成滚动）对照关闭该修复：Renderer `RasterTask` 由 **1172 降至 17**，光栅化耗时由 **48 ms 降至 2 ms**；测试门禁仅放行此一处 `scroll-position` 提示，其余 `will-change` 仍禁止。
+2. **全量清除 Web / Desktop 剩余 `:has()` 与新增水獭独立开关**：清除 `web.css` 与 `desktop.css` 中残留的 `:has()` 选择器，改由 JS 结构标记（含 `data-tb-otter-host`、品牌按钮与配色覆盖标记等）维护；在设置页「界面」新增 `otterPet`（「显示输入框水獭挂件」，默认开启，纳入配置归一化、双端同步与中英文界面），可按需显隐挂件。
+3. **60fps 轻量 Canvas 水獭与被动捕获输入预算**：将水獭与左侧活动图标由连续 SVG/CSS 关键帧迁移至轻量双画布（`68×58` / `26×26`），移除位移整数取整与身体左右硬跳，采用短定时器单次预约 `rAF` 跑满目标 60 fps（不在 144 Hz 屏幕空转），并通过 `change` 事件缓存 `prefers-reduced-motion`。针对 npm 0.33.0 中 Lexical 在编辑器根节点对 `input` 调用 `e.stopPropagation()` 的行为，将 `input`、`compositionstart`、`compositionend` 改为被动捕获监听（`{ capture: true, passive: true }`），普通输入后 160 ms 与 IME 组合期维持约 30 fps 输入优先帧预算，且不在输入事件栈内同步重画；滚动期间暂停 DOM 秒表写入，隐藏窗口/降低动效/卸载完整回收定时器、动画帧与监听器。
+4. **新版单行执行卡片与水獭工作姿态**：工作态加入敲爪、托腮思考与轻抬头看向用户的自然循环；单行执行卡片同步适配 Web 与 Desktop，包含左侧五根柔和动态活动竖线（结束切换绿色 3×3 像素矩阵勾）、状态上方静态纸飞机与点状航迹、`正在执行 / 已结束`（`Working / Finished`）10.5 px / 400 正常字重文案及 1 秒节拍等宽计时，搭配点阵底座、细分隔线与轻主题色渐变，零额外 CSS 动画。
+5. **三张 `1280×800` 正式预览图重拍**：基于 `v1.1.7` 实际构建在无头 Chrome 中重新渲染并替换 `assets/preview-dark.webp`、`assets/preview-settings.webp`（更新为 `v1.1.7`）与 `assets/preview-light.webp`（真实执行态五竖线 + 纸飞机航迹卡片与完成态绿勾庆祝）。
+
+自动检查环境为 Windows、Node 24.22.1、pnpm 10.32.1（Corepack）、Python 3.12.7。`typecheck`、`test`（**95/95** 通过，覆盖 144 Hz 节拍、Lexical 被动捕获输入预算、IME 组合、分数位移、中英文执行状态、五竖线绘制、隐藏/降低动效与监听清理）、`manifest`（指定独立参考目录真实 Host Zod schema）、`build`、`verify`、`python scripts/pack.py`、双项残留扫描（均为 0 命中）及 `git diff --check` 全量通过。独立隔离浏览器夹具核验了 4K 滚动光栅化对照、浅/深色样式、360 px 窄屏长计时、完成态、中文 IME 组合与三张正式预览图；本机无独立 OS 测试账户或 VM，未在隔离账号环境执行原生 WebView2/Desktop 的完整 M01–M13 实测，且未将挂件输入预算等同于真实长会话全部输入卡顿已根治。
+
+八个核心文件大小（B）：`manifest.json` 8091、`LICENSE` 1095、`page.mjs` 155233、`page.css` 36850、`desktop.js` 76156、`desktop.css` 82457、`web.mjs` 72627、`web.css` 108639；三张新版预览图大小（B）：`preview-dark.webp` 122780、`preview-settings.webp` 95486、`preview-light.webp` 88180。dist/ZIP 均为 16 个文件；ZIP 为 `release/theme-background-1.1.7.zip`，**1,384,517 B**，SHA-256 为 `edf01b2064db140eb950fda096a1c3c39a14253fb1bb5f6821b0644b33c6df02`。生成物不提交。
+
 ## 滚动与打字性能深度优化 + 紧凑水獭计时气泡（v1.1.6）
 
 基线为 `671c45d`（`v1.1.5`），依次合入并验证以下优化并升级至 `v1.1.6`：

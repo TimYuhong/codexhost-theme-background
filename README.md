@@ -9,7 +9,7 @@
 
 ## Preview
 
-| Dark Workspace (Moonlit Sakurabridge) | Theme Studio (`v1.1.6`) | Light Glass Workspace (Glacial Glass) |
+| Dark Workspace (Moonlit Sakurabridge) | Theme Studio (`v1.1.7`) | Light Glass Workspace (Glacial Glass) |
 | :---: | :---: | :---: |
 | ![Dark workspace preview](assets/preview-dark.webp) | ![Theme studio preview](assets/preview-settings.webp) | ![Light glass interface preview](assets/preview-light.webp) |
 
@@ -40,7 +40,7 @@ Four ready-to-use static HD bundles ship offline with crisp wallpapers (zero fra
 - **Built-in Typography & Local Fonts**: Pick from 6 curated CJK/Latin UI font presets (**Modern Sans**, **Airy Clean**, **Editorial Serif**, **Literary Kai**, **Fine FangSong**, **Geometric Tech**) or load a local `WOFF2` / `WOFF` / `TTF` / `OTF` font (up to 50 MiB) while keeping code blocks, terminals, and icons untouched.
 
 ### Interactive Otter Pet & Automation
-- **Pixel-Voxel Otter & Laptop Companion**: A crisp 2.5D voxel CodexHost otter sits right on the top-right edge of the chat composer beside its tiny glowing emerald-screen laptop — gently bobbing, blinking, flicking its ear, wagging its tail, tapping along as you type, hopping with a sparkle when clicked, and sprouting a bubbling 3×3 pixel-matrix thinking timer during active tasks with a completion checkmark celebration (GPU-composited CSS animations that automatically pause on hidden tabs/windows and respect `prefers-reduced-motion`).
+- **Interactive Pixel Otter & Execution Card**: A crisp 2.5D voxel CodexHost otter sits right on the top-right edge of the chat composer beside its tiny glowing emerald-screen laptop — rendered on a lightweight 60 fps pixel Canvas (with an optional toggle under **Interface**, zero continuous CSS animations, passive capture input detection, and a 30 fps input-first budget while typing or using IME). During active tasks it cycles between tapping, resting its chin, and glancing over, paired with a clean single-row execution card featuring 5 gentle activity bars, a minimal paper-plane flight trail, bilingual `Working / Finished` status, a 1 s tabular timer, and an emerald pixel checkmark celebration on completion (automatically pausing when hidden or under `prefers-reduced-motion`).
 - **Day/Night Scheduling & JSON Transfer**: Automatically switch between saved custom themes by local time or OS appearance, and import/export configurations via JSON file or text.
 - **Lightweight & Pure Frontend**: Manifest v2 with zero background processes, zero telemetry, O(1) DOM observation during streaming, and complete cleanup on disable or uninstall.
 
@@ -54,7 +54,7 @@ Four ready-to-use static HD bundles ship offline with crisp wallpapers (zero fra
 3. Open the **Theme Background** tab to pick a built-in suite or create your own custom theme.
 
 ### Local `.zip` Import
-1. Download `theme-background-1.1.6.zip` from [GitHub Releases](https://github.com/TimYuhong/codexhost-theme-background/releases/latest).
+1. Download `theme-background-1.1.7.zip` from [GitHub Releases](https://github.com/TimYuhong/codexhost-theme-background/releases/latest).
 2. In CodexHost, choose **Import Plugin → Local .zip** and select the downloaded archive.
 3. Enable **Theme Background** — your theme stays active even after closing the settings page.
 
