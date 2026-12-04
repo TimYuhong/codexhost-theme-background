@@ -25,7 +25,8 @@ const DESKTOP_COMPOSERS = [
   DESKTOP_SURFACE,
 ] as const
 const DESKTOP_PET_WATCH = '[data-composer-rail], [data-composer-rail-item], [data-composer-surface-variant]'
-const DESKTOP_RUNNING_SEL = '[data-chat-running], [data-turn-status="running"], [data-composer-stop], [data-codex-composer-root] button:is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="Interrupt" i], [aria-label*="中断"])'
+const DESKTOP_RUNNING_SEL = '[data-chat-running], [data-turn-status="running"], [data-composer-stop]'
+const DESKTOP_STOP_BTN = '[data-composer-stop], button:is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="Interrupt" i], [aria-label*="中断"])'
 const ACTIVE_PAGE = '[data-app-shell-active-page="true"]'
 const SHELL_LAYOUT = `${ANCHOR}, [data-app-shell-surface-backing], nav[data-app-navigation-rail]`
 const SKIP_SCAN_TAGS = new Set(['SPAN', 'CODE', 'PRE', 'P', 'LI', 'A', 'STRONG', 'EM', 'SVG', 'PATH', 'BR', 'TR', 'TD', 'TH', 'G', 'CIRCLE', 'RECT', 'LINE'])
@@ -36,7 +37,7 @@ function activate(api: DesktopApi): Dispose {
   const dark = win.matchMedia('(prefers-color-scheme: dark)')
   const forced = win.matchMedia('(forced-colors: active)')
   const reduced = win.matchMedia('(prefers-reduced-transparency: reduce)')
-  const marks = new Set<string>(), shellMarks = new Set<string>(), media = createMediaStore()
+  const marks = new Set<string>(), shellMarks = new Set<string>(), auxMarks = new Map<Element, Set<string>>(), media = createMediaStore()
   let cachedPage: Element | null = null, cachedComposerRoot: Element | null = null, cachedEditor: Element | null = null
   let cachedFlow: Element | null = null, cachedRunningEl: Element | null = null
   function cacheHosts() {
@@ -46,19 +47,21 @@ function activate(api: DesktopApi): Dispose {
     if (!cachedFlow?.isConnected) cachedFlow = (cachedPage ?? doc).querySelector('[data-chat-flow]')
   }
   const detectDesktopActivity = () => {
-    if (!cachedRunningEl?.isConnected || !cachedRunningEl.matches(DESKTOP_RUNNING_SEL)) cacheHosts()
+    const runningMatch = (el: Element) => el.matches(DESKTOP_RUNNING_SEL) || (!!cachedComposerRoot?.contains(el) && el.matches(DESKTOP_STOP_BTN))
+    if (!cachedRunningEl?.isConnected || !runningMatch(cachedRunningEl)) cacheHosts()
     const scope = cachedPage ?? doc
     const sessionKey = cachedPage?.getAttribute('data-thread-id') ?? cachedPage?.getAttribute('data-conversation-session') ?? undefined
-    if (!cachedRunningEl?.isConnected || !cachedRunningEl.matches(DESKTOP_RUNNING_SEL)) {
+    if (!cachedRunningEl?.isConnected || !runningMatch(cachedRunningEl)) {
       cachedRunningEl = null
       let tail = cachedFlow?.lastElementChild
       for (let i = 0; tail && i < 4; i++, tail = tail.previousElementSibling) {
         if (tail.hasAttribute('data-chat-running')) { cachedRunningEl = tail; break }
       }
-      cachedRunningEl ??= (cachedFlow ?? scope).querySelector('[data-chat-running]') ?? scope.querySelector(DESKTOP_RUNNING_SEL)
+      cachedRunningEl ??= (cachedFlow ?? scope).querySelector('[data-chat-running]') ??
+        cachedComposerRoot?.querySelector(DESKTOP_STOP_BTN) ?? scope.querySelector(DESKTOP_RUNNING_SEL)
     }
     const runningEl = cachedRunningEl
-    if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent) }
+    if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent), elapsedElement: runningEl }
     return { active: false, sessionKey }
   }
   const pet = createOtterPet(doc, DESKTOP_COMPOSERS, host => {
@@ -103,10 +106,25 @@ function activate(api: DesktopApi): Dispose {
       ['settings-open', 'nav[data-codexhost-settings-open]'],
     ] as const) if (doc.querySelector(selector)) names.push(name)
     reconcileMarks(shellMarks, names, name => api.dom.mark(root, name), name => api.dom.unmark(root, name))
+    const nextAux = new Map<Element, string[]>()
+    const rail = doc.querySelector('nav[data-app-navigation-rail]')
+    if (rail) {
+      for (const mark of rail.querySelectorAll('[data-codexhost-mark]')) {
+        const btn = mark.closest('button, a, [role="treeitem"]')
+        if (btn) nextAux.set(btn, ['brand-btn'])
+      }
+    }
+    for (const el of new Set([...auxMarks.keys(), ...nextAux.keys()])) {
+      const owned = auxMarks.get(el) ?? new Set<string>()
+      reconcileMarks(owned, nextAux.get(el) ?? [], name => api.dom.mark(el, name), name => api.dom.unmark(el, name))
+      if (owned.size) auxMarks.set(el, owned)
+      else auxMarks.delete(el)
+    }
     if (!settingsShellEl?.isConnected) settingsShellEl = doc.querySelector(SETTINGS_SHELL)
     syncSettingsSheet()
   }
-  function syncPet() { if (active && !api.signal.aborted) { cacheHosts(); pet.sync(!forced.matches) } }
+  const petEnabled = () => !forced.matches && config?.otterPet !== false
+  function syncPet() { if (active && !api.signal.aborted) { cacheHosts(); pet.sync(petEnabled()) } }
   const scheme = () => desktopHostScheme(root, dark.matches)
   let cachedBase: { scheme: 'light' | 'dark'; value: string } | undefined
   function baseColor() {
@@ -168,7 +186,7 @@ function activate(api: DesktopApi): Dispose {
     let needsRefresh = false
     const layerAlive = !!layer?.isConnected && !!anchorEl?.isConnected
     let needsLayout = !!settingsShellEl && !settingsShellEl.isConnected
-    let needsPet = !forced.matches && pet.hasLostHost()
+    let needsPet = petEnabled() && pet.hasLostHost()
     const petHealthy = pet.isHealthy()
     for (const item of records) {
       if (item.type === 'attributes') {
@@ -195,19 +213,20 @@ function activate(api: DesktopApi): Dispose {
       if (cachedComposerRoot?.contains(item.target)) {
         if (!cachedEditor?.isConnected) cachedEditor = cachedComposerRoot.querySelector('[data-composer-input], [contenteditable="true"], textarea')
         if (cachedEditor?.contains(item.target)) continue
-        if (target?.matches(DESKTOP_RUNNING_SEL)) needsPet = true
+        if (target?.matches(DESKTOP_RUNNING_SEL) || target?.matches(DESKTOP_STOP_BTN)) needsPet = true
         for (const node of [...item.addedNodes, ...item.removedNodes]) {
           if (node.nodeType !== 1) continue
           const el = node as Element
           if (SKIP_SCAN_TAGS.has(el.tagName)) continue
-          if (el.matches(`${DESKTOP_PET_WATCH}, ${DESKTOP_RUNNING_SEL}`) ||
-            el.querySelector(`${DESKTOP_PET_WATCH}, ${DESKTOP_RUNNING_SEL}`)) needsPet = true
+          if (el.matches(`${DESKTOP_PET_WATCH}, ${DESKTOP_RUNNING_SEL}, ${DESKTOP_STOP_BTN}`) ||
+            el.querySelector(`${DESKTOP_PET_WATCH}, ${DESKTOP_RUNNING_SEL}, ${DESKTOP_STOP_BTN}`)) needsPet = true
         }
         continue
       }
       for (const node of [...item.addedNodes, ...item.removedNodes]) {
         if (node.nodeType !== 1) continue
         const el = node as Element
+        if (SKIP_SCAN_TAGS.has(el.tagName)) continue
         if (el.matches(SHELL_LAYOUT)) needsLayout = true
         if (el.matches(`${ACTIVE_PAGE}, ${DESKTOP_COMPOSER_ROOT}, ${DESKTOP_RUNNING_SEL}`)) needsPet = true
       }
@@ -272,9 +291,11 @@ function activate(api: DesktopApi): Dispose {
     media.close()
     applySettingsSheet(undefined)
     try {
+      for (const [el, owned] of auxMarks) reconcileMarks(owned, [], () => {}, name => api.dom.unmark(el, name))
       reconcileMarks(shellMarks, [], () => {}, name => api.dom.unmark(root, name))
       reconcileMarks(marks, [], () => {}, name => api.dom.unmark(root, name))
     } catch { /* Host reclaims inactive marks. */ }
+    auxMarks.clear()
     shellMarks.clear()
     marks.clear()
   }

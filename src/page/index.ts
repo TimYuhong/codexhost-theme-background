@@ -247,16 +247,18 @@ function interfacePage(ui: Ui, panel: HTMLElement, signal: AbortSignal, current:
     if (!syncingStrokeOpen) userToggledStroke = true
   })
   const policy = card(fields)
+  const otter = check(policy, 'otterPet', value => { edit({ otterPet: value }); save() })
+  text(make('p', policy, 'tb-hint'), 'otterPetHint')
   const respect = check(policy, 'reduced', value => edit({ respectReducedTransparency: value }))
   text(make('p', policy, 'tb-hint'), 'reducedHint')
   button(policy, 'restoreInterface', async () => {
     if (!await ui.confirm('restoreInterface', 'resetPrompt') || signal.aborted || locked()) return
     edit({ opacities: NATIVE_DEFAULT.opacities, blurs: NATIVE_DEFAULT.blurs, strokes: NATIVE_DEFAULT.strokes,
-      respectReducedTransparency: NATIVE_DEFAULT.respectReducedTransparency, activeProfile: null })
+      respectReducedTransparency: NATIVE_DEFAULT.respectReducedTransparency, otterPet: NATIVE_DEFAULT.otterPet, activeProfile: null })
     save(); toast('restored')
   })
   return (draft: ThemeConfig, readOnly: boolean) => {
-    fields.disabled = readOnly; respect.checked = draft.respectReducedTransparency
+    fields.disabled = readOnly; otter.checked = draft.otterPet; respect.checked = draft.respectReducedTransparency
     for (const { preset, btn } of presetButtons) {
       const matched = SURFACES.every(part => draft.opacities[part] === preset.values[part])
       btn.setAttribute('aria-pressed', String(matched))

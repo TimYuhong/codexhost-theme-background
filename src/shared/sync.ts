@@ -117,7 +117,7 @@ export function watchFocus(doc: Document, refresh: (periodic: boolean) => void, 
   }
 }
 
-const FIELDS = ['accent', 'schemeOverride', 'respectReducedTransparency', 'opacities', 'blurs', 'strokes', 'source',
+const FIELDS = ['accent', 'schemeOverride', 'respectReducedTransparency', 'otterPet', 'opacities', 'blurs', 'strokes', 'source',
   'regenerateOnReload', 'placement', 'videoPlacement', 'opacity', 'blur', 'font', 'rotation', 'profiles', 'activeProfile', 'schedule'] as const
 export type Field = typeof FIELDS[number]
 type Value = ThemeConfig[Field]

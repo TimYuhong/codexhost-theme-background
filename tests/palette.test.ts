@@ -51,24 +51,21 @@ test('CSS reconstructs all 24 accent bits with distinct complete prefixes', () =
       assert.doesNotMatch(base, /\[data-cx-region="topbar"\]\s+button:not\(:disabled\)\s+svg/)
       assert.match(base, /\[data-cx-region="sidebar"\][^\{]*:is\(\[aria-current="page"\],\s*\[aria-selected="true"\],\s*\[data-active="true"\],\s*\[aria-pressed="true"\],\s*:hover\)[^\{]*svg[^\{]*\{\s*color:\s*var\(--tb-accent\)/)
       assert.match(base, /\[data-cx-region="topbar"\]\s+button:not\(:disabled\):is\(\[aria-current="page"\],\s*\[aria-selected="true"\],\s*\[data-active="true"\],\s*\[aria-pressed="true"\],\s*:hover\)\s+svg\s*\{\s*color:\s*var\(--tb-accent\)/)
-      assert.match(base, /\[data-thread-branch\]:not\(\[data-thread-branch\] \[data-thread-branch\]\):has\(> \[role="group"\]:not\(\[hidden\]\)\)/)
+      assert.match(base, /\[data-thread-branch\]:not\(\[data-thread-branch\] \[data-thread-branch\]\) > \[role="group"\]:not\(\[hidden\]\)/)
       assert.match(base, /svg\[data-codexhost-mark="otter"\]\s*>\s*circle/)
       assert.match(base, /svg\[data-codexhost-wordmark="codexhost"\]\s*\[data-codexhost-word="host"\]\s*rect/)
       assert.match(base, /\[data-shortcut-modal="settings"\]\s*\*\s*\{\s*color-scheme:\s*var\(--tb-scheme\)\s*!important/)
       assert.match(base, /\[data-cx-region="app"\]::before/)
       assert.match(base, /html\[data-windows-titlebar\][^\{]*> span\[style\*="--dsw-specific-sidebar-fill"\]/)
-      assert.match(base, /html:has\(> body\[data-cx-ext-theme-background-scheme-override\]\[data-cx-ext-theme-background-dark\]\)/)
       assert.match(base, /\[data-phase="hero"\][^\{]*\[data-conversation-scroll\]\s*>\s*\[data-composer-seat\]/)
       assert.match(base, /\[data-composer-seat\]/)
       assert.match(base, /\[data-variant="think"\]\[data-expanded\]\s*>\s*\[data-open\]/)
       assert.match(base, /\[data-variant="think"\]\[data-expanded\]\s*>\s*\[data-open\]\s*>\s*\[data-disclosure-row\][^\{]*\{[^}]*height:\s*auto/)
       assert.match(base, /\[data-sidebar-right-panel\]\[data-sidebar-right-open\]\s*\{\s*background:\s*transparent/)
       assert.match(base, /\[data-composer-card\]\s*>\s*\.tb-otter-pet/)
-      assert.match(base, /@keyframes tb-otter-breathe/)
-      assert.match(base, /@keyframes tb-otter-blink/)
-      assert.match(base, /@keyframes tb-otter-pat/)
-      assert.match(base, /@keyframes tb-otter-idle/)
-      assert.match(base, /@keyframes tb-otter-hop/)
+      assert.match(base, /\.tb-otter-pet \.tb-otter-canvas/)
+      assert.match(base, /\.tb-otter-pet \.tb-otter-lattice-canvas/)
+      assert.match(base, /@keyframes tb-otter-spark/)
     }
     if (target === 'desktop') {
       const shadow = readFileSync('src/desktop/settings-shadow.css', 'utf8')
@@ -80,8 +77,8 @@ test('CSS reconstructs all 24 accent bits with distinct complete prefixes', () =
       assert.match(base, /nav\[data-app-navigation-rail\][^\{]*:is\(\[aria-current="page"\],\s*\[aria-selected="true"\],\s*\[data-active="true"\],\s*\[aria-pressed="true"\],\s*:hover\)\s+svg[^\{]*\{\s*color:\s*var\(--tb-accent\)/)
       assert.match(base, /\[data-cx-sidebar-thread-tree-root-expanded\]/)
       assert.match(base, /\[data-composer-surface-variant\]:focus-within/)
-      assert.match(base, /\[data-composer-surface-variant\]:has\(>\s*\.tb-otter-pet\),\s*\[data-composer-rail\]\[data-composer-rail-placement="above"\]:has\(>\s*\.tb-otter-pet\)\s*\{[^}]*overflow:\s*visible\s*!important/)
-      assert.match(base, /\[data-composer-rail\]\[data-composer-rail-placement="above"\]:has\(>\s*\.tb-otter-pet\)\s*>\s*\[data-composer-rail-item\]:first-child[^\{]*\{[^}]*border-start-start-radius:/)
+      assert.match(base, /\[data-composer-surface-variant\]\[data-tb-otter-host\],\s*\[data-composer-rail\]\[data-composer-rail-placement="above"\]\[data-tb-otter-host\]\s*\{[^}]*overflow:\s*visible\s*!important/)
+      assert.match(base, /\[data-composer-rail\]\[data-composer-rail-placement="above"\]\[data-tb-otter-host\]\s*>\s*\[data-composer-rail-item\]:first-child[^\{]*\{[^}]*border-start-start-radius:/)
       assert.match(base, /\[data-composer-surface-variant\]\s*>\s*\.tb-otter-pet,\s*\[data-composer-rail\]\[data-composer-rail-placement="above"\]\s*>\s*\.tb-otter-pet\s*\{[^}]*z-index:\s*1[2-9]/)
       assert.match(base, /\[data-codexhost-mark="otter-colored"\]/)
       assert.match(base, /\[data-codexhost-mark="ch-navigation"\]/)
@@ -123,7 +120,6 @@ test('offscreen chat cards release blur with sufficient specificity and hidden w
   assert.ok(css.indexOf(children) > css.indexOf(enabled))
   assert.ok(css.indexOf(cards) > css.indexOf(`${scope} :is([data-diff], .md-code-block)`))
   assert.doesNotMatch(css, /(?:^|[;{\n])\s*(?:-webkit-)?backdrop-filter:\s*(?!none\b)[^;{}]*!important/m)
-  assert.match(css, /html\[data-codexhost-window-hidden\] \.tb-otter-pet \*\s*\{\s*animation-play-state: paused !important/)
   assert.doesNotMatch(css, /animation-play-state:\s*running/)
 })
 
@@ -133,29 +129,23 @@ function cssRule(css: string, selector: string) {
   return css.slice(start).split('{')[1].split('}')[0]
 }
 
-test('streaming ancestors use Host marks and working SVGs use discrete animation with scoped compositing hints', () => {
+test('zero :has() selectors, zero infinite CSS otter animations, and strict canvas containment across Web and Desktop', () => {
   for (const target of ['web', 'desktop']) {
     const css = readFileSync(`src/${target}/${target}.css`, 'utf8')
     assert.doesNotMatch(css, /\r/)
-    assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-mood="working"] .tb-otter-keyglow {'), /tb-otter-screen-pulse 1\.4s steps\(2, end\)/)
-    assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-mood="typing"] .tb-otter-paw-l {'), /tb-otter-pat 0\.56s steps\(2, end\)/)
-    assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-mood="typing"] .tb-otter-tail {'), /tb-otter-tail-happy 1\.12s steps\(2, end\)/)
-    assert.match(cssRule(css, '.tb-otter-pet .tb-otter-stage {'), /contain: layout style/)
-    const bubble = 'html:not([data-codexhost-window-hidden]) .tb-otter-pet:not([data-tb-pet-hidden]) .tb-otter-bubble:not([hidden])[data-tb-bubble-state="working"]'
-    assert.match(cssRule(css, `${bubble} {`), /will-change: transform/)
-    assert.match(cssRule(css, `${bubble} .tb-otter-cell-lit {`), /will-change: opacity/)
-    assert.match(css, /prefers-reduced-motion: reduce[\s\S]*will-change: auto !important/)
+    assert.doesNotMatch(css, /:has\(/, `${target}.css must not contain any :has() selectors`)
+    assert.doesNotMatch(css, /animation:[^;]*\binfinite\b/, `${target}.css must not run infinite CSS animations`)
+    const scrollHint = 'html:not([data-codexhost-window-hidden]) body[data-cx-ext-theme-background-backdrop] [data-conversation-scroll] {\n  will-change: scroll-position;\n}'
+    if (target === 'web') assert.ok(css.includes(scrollHint), 'only the visible, themed chat scroller receives a preparation hint')
+    assert.doesNotMatch(css.replace(scrollHint, ''), /\bwill-change:/, `${target}.css must not promote every card or animation`)
+    assert.match(cssRule(css, '.tb-otter-pet .tb-otter-stage {'), /contain: strict/)
+    assert.match(cssRule(css, '.tb-otter-pet .tb-otter-lattice-canvas {'), /contain: strict/)
     if (target === 'desktop') {
-      for (const selector of css.split('{').map(part => part.slice(part.lastIndexOf('}') + 1))) {
-        assert.doesNotMatch(selector, /:root[^,]*:has\(/)
-        assert.doesNotMatch(selector, /\[data-app-shell-(?:frame|main-surface)\][^,]*:has\(/)
-      }
-      for (const name of ['shell-main', 'shell-backing', 'main-backing', 'settings-open']) assert.ok(css.includes(`data-cx-theme-background-${name}`))
+      for (const name of ['shell-main', 'shell-backing', 'main-backing', 'settings-open', 'brand-btn']) assert.ok(css.includes(`data-cx-theme-background-${name}`))
     } else {
-      assert.doesNotMatch(css, /\[data-cx-region="app"\]\s*>[^{}]*:has\(/)
-      assert.doesNotMatch(css, /\[data-phase\]:has\(/)
-      for (const name of ['page-column', 'sidebar-column', 'conversation-shell']) assert.ok(css.includes(`data-cx-ext-theme-background-${name}`))
-      assert.equal((css.match(/html:has\(/g) ?? []).length, 2)
+      for (const name of ['page-column', 'sidebar-column', 'conversation-shell', 'page-tablist', 'ext-sticky', 'ext-detail-dialog', 'sidebar-tree-wrap', 'brand-btn']) {
+        assert.ok(css.includes(`data-cx-ext-theme-background-${name}`))
+      }
       assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"]::before {'), /transform: translateZ\(0\)/)
       assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"]:not([data-phone-drawer] *, [data-shell-overlay] *)::before {'), /transform: translateZ\(0\)/)
       assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-input] [data-composer-card]::before {\n  background:'), /transform: translateZ\(0\)/)
@@ -168,17 +158,17 @@ test('Web extension surfaces use stable anchors, one main plate and a readable d
   const css = readFileSync('src/web/web.css', 'utf8')
   const main = cssRule(css, '[data-cx-region="app"] [data-slot="main"] > :not([data-cx-region="conversation"], [data-plugins-section][data-standalone], [data-host-extension-page="theme-background"], [data-cx-web-ext-mount])')
   assert.match(main, /background: color-mix\(in srgb, var\(--tb-canvas\) var\(--tb-p-bg\), transparent\)/)
-  const sticky = '[data-web-extensions] > div:has(> nav[role="tablist"])'
+  const sticky = '[data-web-extensions] > [data-cx-ext-theme-background-ext-sticky]'
   assert.match(cssRule(css, `${sticky} {`), /var\(--tb-canvas\) var\(--tb-p-bg\)/)
   assert.match(cssRule(css, `${sticky}::after`), /background: none/)
   assert.match(cssRule(css, '[data-web-extensions] [data-web-extension] {'), /background: var\(--tb-card-plate\)/)
-  const detail = '[role="dialog"][aria-modal="true"]:not([data-shortcut-modal="settings"]):has(> [data-web-extension-detail])'
+  const detail = '[data-cx-ext-theme-background-ext-detail-dialog]'
   assert.match(cssRule(css, detail), /background: var\(--tb-card-overlay\)/)
   assert.match(cssRule(css, ' [data-web-extension-detail] {'), /--dsw-alias-bg-base: var\(--tb-surface\)/)
   assert.match(cssRule(css, ' [data-web-extension-detail] {'), /background: transparent/)
   assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-settings] [data-shortcut-modal="settings"] {'), /var\(--tb-p-settings\)/)
   assert.doesNotMatch(css, /\.(?:stickyBar|featuredCard|rowCard|surface|dialog)(?:[\s{:[.#>])/)
-  assert.equal((css.match(/html:has\(/g) ?? []).length, 2, 'no new root-level :has selectors')
+  assert.doesNotMatch(css, /:has\(/, 'no :has selectors in web.css')
 })
 
 test('Desktop extension cards, sticky bar and inputs follow their respective surface controls', () => {
@@ -196,11 +186,11 @@ test('Desktop extension cards, sticky bar and inputs follow their respective sur
 test('wallpaper sidebar removes only decorative fades and badge rings, preserving inactive activity icons', () => {
   const css = readFileSync('src/web/web.css', 'utf8')
   const sidebar = 'html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"]'
-  for (const list of ['[role="tree"] + div[aria-hidden="true"]', 'div:has(> [role="tree"])']) {
+  for (const list of ['[role="tree"] + div[aria-hidden="true"]', '[data-cx-ext-theme-background-sidebar-tree-wrap]']) {
     assert.match(cssRule(css, `${sidebar} ${list} + span:empty:last-of-type`), /display: none/)
   }
   assert.match(cssRule(css, `${sidebar} [data-attention]`), /box-shadow: none/)
-  assert.ok(css.includes('button:not(:has([data-codexhost-mark], [data-codexhost-wordmark])):is([aria-current="page"], [aria-selected="true"], [data-active="true"], [aria-pressed="true"], :hover) svg'))
+  assert.ok(css.includes('button:not([data-cx-ext-theme-background-brand-btn]):is([aria-current="page"], [aria-selected="true"], [data-active="true"], [aria-pressed="true"], :hover) svg'))
   assert.doesNotMatch(css, /\.(?:fade|activityDot|activityButtonActive)\b/)
 })
 
@@ -218,7 +208,7 @@ test('backdrop layers and otter pet isolate compositor layers without continuous
     const css = readFileSync(file, 'utf8')
     assert.match(cssRule(css, `${layerSel} {`), /transform: translateZ\(0\)/, `${file} promotes backdrop layer`)
     assert.match(cssRule(css, '> .tb-otter-pet {'), /transform: translateZ\(0\)/, `${file} isolates otter pet layer`)
-    assert.doesNotMatch(cssRule(css, '.tb-otter-pet .tb-otter-svg {'), /\bfilter:/, `${file} avoids per-tick SVG drop-shadow filter`)
+    assert.doesNotMatch(cssRule(css, '.tb-otter-pet .tb-otter-canvas,\n.tb-otter-pet .tb-otter-svg {'), /\bfilter:/, `${file} avoids per-tick SVG drop-shadow filter`)
     assert.doesNotMatch(cssRule(css, '.tb-otter-pet .tb-otter-shadow {'), /\bfilter:/, `${file} avoids shadow blur filter`)
   }
 })
@@ -422,7 +412,7 @@ function chromeFixture(onAttribute = (_target: object, _attributeName: string) =
     children: FakeEl[]
     parent: FakeEl | null
     readonly isConnected: boolean
-    style: { getPropertyValue(k: string): string; setProperty(k: string, v: string): void; removeProperty(k: string): void }
+    style: { getPropertyValue(k: string): string; getPropertyPriority(k: string): string; setProperty(k: string, v: string, p?: string): void; removeProperty(k: string): void }
     getAttribute(k: string): string | null
     setAttribute(k: string, v: string): void
     removeAttribute(k: string): void
@@ -439,6 +429,7 @@ function chromeFixture(onAttribute = (_target: object, _attributeName: string) =
       get isConnected() { return this.parent !== null || this.tag === 'html' },
       style: {
         getPropertyValue: k => styleMap.get(k) ?? '',
+        getPropertyPriority: () => '',
         setProperty: (k, v) => { styleMap.set(k, v) },
         removeProperty: k => { styleMap.delete(k) },
       },
@@ -493,11 +484,12 @@ test('Web window chrome syncs theme-color, data-ds-theme-source, and Windows tit
   root.setAttribute(THEME_SOURCE, 'light')
   const chrome = createWindowChrome(doc)
 
-  // Light Host + Dark theme override: syncs data-ds-dark-theme, theme-color, data-ds-theme-source, and wakes WCO probe
-  chrome.update({ active: true, effective: 'dark', hostScheme: 'light', accent: '#e5a952', allowThemeSource: true })
+  // Light Host + Dark theme override: syncs data-ds-dark-theme, theme-color, data-ds-theme-source, root color-scheme, and wakes WCO probe
+  chrome.update({ active: true, effective: 'dark', hostScheme: 'light', accent: '#e5a952', allowThemeSource: true, schemeOverride: true })
   assert.equal(body.getAttribute(DARK_ATTR), 'tb')
   assert.equal(chrome.ownsDarkAttr('tb'), true)
   assert.equal(root.getAttribute(THEME_SOURCE), 'dark')
+  assert.equal(root.style.getPropertyValue('color-scheme'), 'dark')
   assert.equal(chrome.ownsThemeSource('dark'), true)
   assert.equal(head.children[0].getAttribute('data-tb-theme-color'), '')
   assert.equal(head.children[0].content, titlebarTone('#e5a952', 'dark'))
@@ -528,6 +520,7 @@ test('Web window chrome syncs theme-color, data-ds-theme-source, and Windows tit
   chrome.dispose('dark')
   assert.equal(body.getAttribute(DARK_ATTR), '')
   assert.equal(root.getAttribute(THEME_SOURCE), 'dark')
+  assert.equal(root.style.getPropertyValue('color-scheme'), '')
   assert.equal(body.style.getPropertyValue('--tb-chrome-scheme'), '')
   assert.deepEqual(head.children, [hostMeta])
 })

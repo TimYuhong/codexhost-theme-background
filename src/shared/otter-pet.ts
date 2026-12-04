@@ -3,7 +3,7 @@ import { isDocumentHidden, watchVisibility } from './visibility.ts'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
-/** Crisp 2.5D pixel-voxel CodexHost card-hanger otter & mini laptop screen paths (viewBox 0 0 34 24). */
+/** Crisp 2.5D pixel-voxel CodexHost card-hanger otter & mini laptop screen paths (viewBox 0 0 34 23). */
 export const OTTER_BODY_PATH = 'M 11 5 H 23 V 19 H 11 Z'
 export const OTTER_ACCENT_PATH = 'M 3 12 H 4 V 13 H 5 V 14 H 6 V 15 H 7 V 16 H 6 V 15 H 5 V 14 H 4 V 13 H 3 Z'
 
@@ -14,13 +14,13 @@ const IDLE_MIN_MS = 11000
 const IDLE_SPAN_MS = 7000
 
 /**
- * 3x3 orbital dot-matrix and completion mark adapted for zero-dependency Vanilla TS/CSS from
+ * 3x3 orbital dot-matrix and completion mark adapted for zero-dependency Vanilla TS/Canvas from
  * DavidHDev/react-bits (commit e12c22192ac7b4b452c5e2feb9b586d74765d696, MIT + Commons Clause):
  * - src/ts-tailwind/Micro/LatticeLoader/LatticeLoader.tsx (orbit 3x3 pattern & done checkmark cells)
  */
 const LATTICE_ORBIT_3: readonly (number | null)[] = [0, 1, 2, 7, null, 3, 6, 5, 4]
 const LATTICE_DONE_3 = new Set([2, 3, 5, 7])
-const LATTICE_STEP_MS = 108 // 90ms * 1.2 scale from LatticeLoader orbit-3 (cycle 864ms)
+const LATTICE_STEP_MS = 108
 
 export type OtterMood = 'idle' | 'typing' | 'hop' | 'peek' | 'curious' | 'working' | 'celebrate'
 
@@ -29,6 +29,8 @@ export type OtterActivity = {
   sessionKey?: string
   /** Optional host-observed elapsed milliseconds (e.g. when entering an already-running session). */
   elapsedMs?: number
+  /** Small Host status element whose elapsed text can be mirrored without polling faster. */
+  elapsedElement?: Element
 }
 
 export type OtterPetOptions = {
@@ -42,13 +44,13 @@ export type OtterPetController = {
   dispose(): void
 }
 
-/** Format elapsed duration matching LatticeLoader / ThoughtLine (e.g. "0.0s", "14.2s", "1m 23.4s", "1h 02m"). */
+/** Format compact elapsed duration at 1s cadence (e.g. "0s", "14s", "1m 23s", "1h 02m"). */
 export function formatElapsedClock(ms: number): string {
-  const ds = Math.max(0, Math.floor(ms / 100))
-  if (ds < 600) return `${(ds / 10).toFixed(1)}s`
-  if (ds < 36000) return `${Math.floor(ds / 600)}m ${((ds % 600) / 10).toFixed(1)}s`
-  const h = Math.floor(ds / 36000)
-  const m = Math.floor((ds % 36000) / 600)
+  const sec = Math.max(0, Math.floor(ms / 1000))
+  if (sec < 60) return `${sec}s`
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s`
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
   return `${h}h ${String(m).padStart(2, '0')}m`
 }
 
@@ -98,9 +100,6 @@ function px(doc: Document, x: number, y: number, width: number, height: number, 
 }
 
 export function buildOtterSvg(doc: Document): SVGSVGElement {
-  // Card top border sits at y = 19; y = 19..23 hangs down ONTO the front face of the card!
-
-  // Mini open coding laptop sitting right on the card rim (y = 12..19)
   const laptop = el(
     doc,
     'g',
@@ -117,8 +116,6 @@ export function buildOtterSvg(doc: Document): SVGSVGElement {
     px(doc, 6, 17, 2, 1, '#4ae3ba', 'tb-otter-keyglow'),
     px(doc, 5, 18, 5, 1, '#616e80'),
   )
-
-  // Chunky 2.5D voxel otter tail extending from the right back & bobbing softly
   const tail = el(
     doc,
     'g',
@@ -131,8 +128,6 @@ export function buildOtterSvg(doc: Document): SVGSVGElement {
     px(doc, 31, 14, 2, 1, '#448bd1'),
     px(doc, 31, 15, 2, 1, '#184b80'),
   )
-
-  // Rear tucked hind foot resting neatly behind on the card top edge (y = 17..19)
   const backLegs = el(
     doc,
     'g',
@@ -141,8 +136,6 @@ export function buildOtterSvg(doc: Document): SVGSVGElement {
     px(doc, 25, 17, 1, 2, '#0a2442'),
     px(doc, 24, 18, 2, 1, '#0c2a4d'),
   )
-
-  // Short cute wide-set pixel otter ears (y = 4)
   const leftEar = el(
     doc,
     'g',
@@ -157,8 +150,6 @@ export function buildOtterSvg(doc: Document): SVGSVGElement {
     px(doc, 21, 4, 2, 1, '#3f86cc'),
     px(doc, 23, 4, 1, 1, '#164575'),
   )
-
-  // Minimalist crisp square pixel eyes (blinkable)
   const eyes = el(
     doc,
     'g',
@@ -166,8 +157,6 @@ export function buildOtterSvg(doc: Document): SVGSVGElement {
     px(doc, 11, 7, 2, 2, '#091524'),
     px(doc, 18, 7, 2, 2, '#091524'),
   )
-
-  // Main 2.5D voxel otter cube resting its tummy on the top edge (y = 5..19)
   const body = el(
     doc,
     'g',
@@ -175,27 +164,20 @@ export function buildOtterSvg(doc: Document): SVGSVGElement {
     leftEar,
     rightEar,
     el(doc, 'path', { class: 'tb-otter-body', d: OTTER_BODY_PATH, fill: '#2769ab' }),
-    // Bright top bevel
     px(doc, 11, 5, 12, 1, '#4f97de'),
     px(doc, 23, 5, 3, 1, '#1f5791'),
-    // Shaded 3D right extrusion face
     px(doc, 23, 6, 3, 13, '#144170'),
     px(doc, 23, 18, 3, 1, '#0c2c4f'),
-    // Cream otter belly resting snugly along the rim
     px(doc, 12, 13, 9, 5, '#ddebf7'),
     px(doc, 12, 18, 9, 1, '#a9c4dc'),
-    // Protruding 2.5D cream otter snout facing left toward the laptop
     px(doc, 8, 9, 3, 1, '#f4f9fe'),
     px(doc, 8, 10, 3, 4, '#e2eef8'),
     px(doc, 8, 13, 3, 1, '#b7cfe3'),
     px(doc, 11, 10, 1, 4, '#c7dced'),
-    // Dark pixel otter button nose
     px(doc, 8, 10, 2, 1, '#091524'),
     px(doc, 8, 11, 1, 1, '#091524'),
     eyes,
   )
-
-  // Two clearly visible chunky pixel hands HOOKED OVER the top border (y = 19) onto the card bezel (y = 19..22)!
   const leftHand = el(
     doc,
     'g',
@@ -211,7 +193,6 @@ export function buildOtterSvg(doc: Document): SVGSVGElement {
     px(doc, 11, 20, 1, 2, '#0d2b4d'),
     px(doc, 12, 20, 1, 2, '#dcebf7'),
   )
-
   const rightHand = el(
     doc,
     'g',
@@ -227,7 +208,6 @@ export function buildOtterSvg(doc: Document): SVGSVGElement {
     px(doc, 18, 20, 1, 2, '#0d2b4d'),
     px(doc, 19, 20, 1, 2, '#dcebf7'),
   )
-
   return el(
     doc,
     'svg',
@@ -245,6 +225,235 @@ export function buildOtterSvg(doc: Document): SVGSVGElement {
     leftHand,
     rightHand,
   )
+}
+
+type OtterPose = {
+  stageY: number
+  torsoX: number
+  torsoY: number
+  tailY: number
+  earLY: number
+  earRY: number
+  pawLY: number
+  pawRY: number
+  blink: boolean
+  cursorOn: boolean
+  cursorAltOn: boolean
+  glowAlpha: number
+  thought: number
+  gazeX: number
+}
+
+const REST_POSE: OtterPose = {
+  stageY: 0, torsoX: 0, torsoY: 0, tailY: 0, earLY: 0, earRY: 0,
+  pawLY: 0, pawRY: 0, blink: false, cursorOn: true, cursorAltOn: false, glowAlpha: 1, thought: 0, gazeX: 0,
+}
+
+const OTTER_SCALE = 2
+const OTTER_HEADROOM = 6 // Keep jumps inside each 68x58 sprite frame.
+
+function drawOtterFrame(ctx: CanvasRenderingContext2D, pose: OtterPose, gemColor: string) {
+  ctx.clearRect(0, 0, 34 * OTTER_SCALE, (23 + OTTER_HEADROOM) * OTTER_SCALE)
+  const rect = (x: number, y: number, w: number, h: number, fill: string, alpha = 1) => {
+    ctx.fillStyle = fill
+    if (alpha !== 1) ctx.globalAlpha = alpha
+    // Keep motion fractional; rounding offsets makes even a high frame rate look stepped.
+    ctx.fillRect(x * OTTER_SCALE, (y + OTTER_HEADROOM + pose.stageY) * OTTER_SCALE, w * OTTER_SCALE, h * OTTER_SCALE)
+    if (alpha !== 1) ctx.globalAlpha = 1
+  }
+
+  // Mini open coding laptop resting on the rim (y = 12..19)
+  rect(1, 12, 1, 1, '#93a0b0')
+  rect(2, 13, 1, 1, '#93a0b0')
+  rect(3, 14, 1, 1, '#93a0b0')
+  rect(4, 15, 1, 1, '#7f8c9c')
+  rect(5, 16, 1, 1, '#7f8c9c')
+  for (let i = 0; i < 4; i++) rect(3 + i, 12 + i, 1, 1, gemColor, pose.glowAlpha)
+  if (pose.cursorOn) rect(3, 13, 1, 1, '#a0ffe6')
+  else rect(3, 13, 1, 1, '#a0ffe6', 0.15)
+  if (pose.cursorAltOn) rect(5, 15, 1, 1, '#a0ffe6')
+  rect(5, 17, 5, 1, '#a0adbe')
+  rect(6, 17, 2, 1, '#4ae3ba', pose.glowAlpha)
+  rect(5, 18, 5, 1, '#616e80')
+
+  // Tail
+  const ty = pose.tailY
+  rect(26, 14 + ty, 3, 1, '#3e84c9')
+  rect(26, 15 + ty, 3, 2, '#1a528c')
+  rect(26, 17 + ty, 3, 1, '#0d2f54')
+  rect(29, 15 + ty, 2, 1, '#2b6eb0')
+  rect(29, 16 + ty, 2, 1, '#123c69')
+  rect(31, 14 + ty, 2, 1, '#448bd1')
+  rect(31, 15 + ty, 2, 1, '#184b80')
+
+  // Rear tucked hind foot
+  rect(23, 17, 2, 2, '#133d6b')
+  rect(25, 17, 1, 2, '#0a2442')
+  rect(24, 18, 2, 1, '#0c2a4d')
+
+  // Torso + ears + face
+  const bx = pose.torsoX, by = pose.torsoY
+  rect(11 + bx, 4 + by + pose.earLY, 2, 1, '#3f86cc')
+  rect(13 + bx, 4 + by + pose.earLY, 1, 1, '#164575')
+  rect(21 + bx, 4 + by + pose.earRY, 2, 1, '#3f86cc')
+  rect(23 + bx, 4 + by + pose.earRY, 1, 1, '#164575')
+  rect(11 + bx, 5 + by, 12, 14, '#2769ab')
+  rect(11 + bx, 5 + by, 12, 1, '#4f97de')
+  rect(23 + bx, 5 + by, 3, 1, '#1f5791')
+  rect(23 + bx, 6 + by, 3, 13, '#144170')
+  rect(23 + bx, 18 + by, 3, 1, '#0c2c4f')
+  rect(12 + bx, 13 + by, 9, 5, '#ddebf7')
+  rect(12 + bx, 18 + by, 9, 1, '#a9c4dc')
+  rect(8 + bx, 9 + by, 3, 1, '#f4f9fe')
+  rect(8 + bx, 10 + by, 3, 4, '#e2eef8')
+  rect(8 + bx, 13 + by, 3, 1, '#b7cfe3')
+  rect(11 + bx, 10 + by, 1, 4, '#c7dced')
+  rect(8 + bx, 10 + by, 2, 1, '#091524')
+  rect(8 + bx, 11 + by, 1, 1, '#091524')
+  if (pose.blink) {
+    rect(11 + bx + pose.gazeX, 8 + by, 2, 1, '#091524')
+    rect(18 + bx + pose.gazeX, 8 + by, 2, 1, '#091524')
+  } else {
+    rect(11 + bx + pose.gazeX, 7 + by, 2, 2, '#091524')
+    rect(18 + bx + pose.gazeX, 7 + by, 2, 2, '#091524')
+  }
+
+  // Left paw hooked over card bezel
+  const ply = pose.pawLY
+  rect(10, 22 + ply, 4, 1, 'rgba(0,0,0,0.4)')
+  rect(10, 17 + ply, 3, 1, '#22609e')
+  rect(13, 17 + ply, 1, 1, '#113963')
+  rect(10, 18 + ply, 3, 1, '#66aef2')
+  rect(13, 18 + ply, 1, 1, '#1a4f85')
+  rect(10, 19 + ply, 3, 1, '#2b70b5')
+  rect(13, 19 + ply, 1, 3, '#113963')
+  rect(10, 20 + ply, 1, 2, '#dcebf7')
+  rect(11, 20 + ply, 1, 2, '#0d2b4d')
+  rect(12, 20 + ply, 1, 2, '#dcebf7')
+
+  // Right paw hooked over card bezel
+  const pry = pose.pawRY
+  rect(17, 22 + pry, 4, 1, 'rgba(0,0,0,0.4)')
+  rect(17, 17 + pry, 3, 1, '#22609e')
+  rect(20, 17 + pry, 1, 1, '#113963')
+  rect(17, 18 + pry, 3, 1, '#66aef2')
+  rect(20, 18 + pry, 1, 1, '#1a4f85')
+  rect(17, 19 + pry, 3, 1, '#2b70b5')
+  rect(20, 19 + pry, 1, 3, '#113963')
+  rect(17, 20 + pry, 1, 2, '#dcebf7')
+  rect(18, 20 + pry, 1, 2, '#0d2b4d')
+  rect(19, 20 + pry, 1, 2, '#dcebf7')
+  if (pose.thought > 0) {
+    rect(25, 1 - pose.thought, 1, 1, gemColor, pose.thought * 0.65)
+    rect(28, -1 - pose.thought, 0.5, 0.5, gemColor, pose.thought * 0.8)
+  }
+}
+
+function drawLatticeFrame(ctx: CanvasRenderingContext2D, state: 'working' | 'done', phase: number, accent: string) {
+  ctx.clearRect(0, 0, 26, 26)
+  if (state === 'done') {
+    for (let idx = 0; idx < 9; idx++) {
+      const gx = idx % 3, gy = Math.floor(idx / 3)
+      ctx.fillStyle = '#16a34a'
+      ctx.globalAlpha = LATTICE_DONE_3.has(idx) ? 1 : 0.14
+      ctx.fillRect(gx * 9, gy * 9, 7, 7)
+    }
+    ctx.globalAlpha = 1
+    return
+  }
+  ctx.fillStyle = accent
+  // A gentle activity rhythm, not a measure of progress or model reasoning.
+  for (let i = 0; i < 5; i++) {
+    const pulse = 0.5 + 0.5 * Math.sin(phase * 0.45 - i * 0.8)
+    const height = 4 + (18 - Math.abs(i - 2) * 4) * pulse
+    ctx.globalAlpha = 0.5 + 0.5 * pulse
+    ctx.fillRect(i * 5.5, (26 - height) / 2, 4, height)
+  }
+  ctx.globalAlpha = 1
+}
+
+function poseForMood(mood: OtterMood, elapsedMs: number, hovered: boolean): OtterPose {
+  const t = Math.max(0, elapsedMs) / 1000
+  if (mood === 'typing') {
+    const s = Math.sin(t * 22)
+    return {
+      ...REST_POSE,
+      torsoX: -0.25 * (1 + s),
+      torsoY: Math.sin(t * 16) * 0.5,
+      tailY: Math.sin(t * 14) * 1.1,
+      pawLY: -Math.max(0, s) * 1.8,
+      pawRY: -Math.max(0, -s) * 1.8,
+      cursorOn: (elapsedMs % 420) < 210,
+      cursorAltOn: (elapsedMs % 420) >= 210,
+    }
+  }
+  if (mood === 'working') {
+    const s = Math.sin(t * 14)
+    const cycle = elapsedMs % 14000
+    const thought = cycle >= 3400 && cycle < 5800 ? Math.sin((cycle - 3400) / 2400 * Math.PI) ** 2 : 0
+    const glance = cycle >= 9600 && cycle < 11800 ? Math.sin((cycle - 9600) / 2200 * Math.PI) ** 2 : 0
+    const greeting = elapsedMs < 1100 ? Math.sin(t / 1.1 * Math.PI) ** 2 : 0
+    const hello = hovered ? 1 : Math.max(greeting, glance)
+    const typing = (1 - thought) * (1 - hello)
+    return {
+      ...REST_POSE,
+      torsoX: -0.25 * (1 + s) * typing + hello * 0.5,
+      torsoY: Math.sin(t * 6) * 0.3 - thought * 0.6 - hello * 0.5,
+      tailY: Math.sin(t * 5) * (0.7 + hello * 0.5),
+      earLY: -thought * 0.7,
+      earRY: -hello * 0.6,
+      blink: (cycle > 2100 && cycle < 2240) || (cycle > 10800 && cycle < 10980),
+      pawLY: -Math.max(0, s) * 1.6 * typing,
+      pawRY: -Math.max(0, -s) * 1.6 * typing - thought * 5 - hello * (5 + Math.sin(t * 9) * 0.7),
+      gazeX: hello * 0.8,
+      cursorOn: (elapsedMs % 560) < 280,
+      cursorAltOn: (elapsedMs % 560) >= 280,
+      glowAlpha: 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(t * 5.2)),
+      thought,
+    }
+  }
+  if (mood === 'hop') {
+    const u = Math.min(1, t / 0.68)
+    const stageY = u < 0.14
+      ? Math.sin((u / 0.14) * Math.PI) * 0.8
+      : u < 0.78
+        ? -Math.sin(((u - 0.14) / 0.64) * Math.PI) * 5.6
+        : -Math.sin(((u - 0.78) / 0.22) * Math.PI) * 1.4
+    return { ...REST_POSE, stageY, tailY: Math.sin(t * 28) * 1.4, earLY: stageY < -2 ? -0.5 : 0, earRY: stageY < -2 ? -0.5 : 0 }
+  }
+  if (mood === 'celebrate') {
+    const u = Math.min(1, t / 0.9)
+    const stageY = u < 0.48
+      ? -Math.sin((u / 0.48) * Math.PI) * 5.4
+      : -Math.sin(((u - 0.48) / 0.52) * Math.PI) * 4.0
+    return { ...REST_POSE, stageY, tailY: Math.sin(t * 32) * 1.6, earLY: -0.5, earRY: -0.5 }
+  }
+  if (mood === 'peek') {
+    const u = Math.min(1, t / 0.56)
+    return { ...REST_POSE, stageY: -Math.sin(u * Math.PI) * 2.8, earLY: -1, earRY: -1 }
+  }
+  if (mood === 'curious') {
+    const u = Math.min(1, t / 0.96)
+    return { ...REST_POSE, stageY: -Math.sin(u * Math.PI) * 1.4, earLY: -Math.sin(u * Math.PI) * 1.1, earRY: -Math.sin(u * Math.PI) * 1.1 }
+  }
+  if (hovered) {
+    return {
+      ...REST_POSE,
+      torsoY: Math.sin(t * 9) * 0.8,
+      tailY: Math.sin(t * 14) * 1.2,
+      cursorOn: (elapsedMs % 700) < 350,
+    }
+  }
+  const blinkCycle = elapsedMs % 4800
+  const earCycle = elapsedMs % 6600
+  return {
+    ...REST_POSE,
+    torsoY: Math.sin(t * 1.55) * 0.48,
+    tailY: Math.sin(t * 2.05) * 0.65,
+    blink: blinkCycle > 4520 && blinkCycle < 4670,
+    earRY: earCycle > 6260 && earCycle < 6440 ? -1 : 0,
+    cursorOn: (elapsedMs % 1100) < 550,
+  }
 }
 
 export function createOtterPet(
@@ -266,6 +475,10 @@ export function createOtterPet(
   let sparkTimer: number | undefined
   let idleTimer: number | undefined
   let clockTimer: number | undefined
+  let clockObserver: MutationObserver | undefined
+  let clockElement: Element | undefined
+  let animFrame: number | undefined
+  let animTimer: number | undefined
   let doneTimer: number | undefined
   let probeTimer: number | undefined
   let scrollTimer: number | undefined
@@ -276,6 +489,7 @@ export function createOtterPet(
   let working = false
   let activeSessionKey: string | undefined
   let startedAt: number | undefined
+  let hostElapsedMs: number | undefined
   let finishedElapsedMs: number | undefined
   let syncBubbleView: (() => void) | undefined
 
@@ -292,11 +506,21 @@ export function createOtterPet(
     return undefined
   }
 
-  function clearClock() {
-    if (clockTimer !== undefined) {
-      win?.clearInterval?.(clockTimer)
-      clockTimer = undefined
-    }
+  function clearIntervalRef(ref: number | undefined) {
+    if (ref !== undefined) win?.clearInterval?.(ref)
+    return undefined
+  }
+
+  function clearAnimTimer() {
+    animTimer = clearIntervalRef(animTimer)
+    if (animFrame !== undefined) win?.cancelAnimationFrame(animFrame)
+    animFrame = undefined
+  }
+
+  function disconnectClock() {
+    clockObserver?.disconnect()
+    clockObserver = undefined
+    clockElement = undefined
   }
 
   function clearTimers() {
@@ -306,7 +530,9 @@ export function createOtterPet(
     doneTimer = clearTimeoutRef(doneTimer)
     probeTimer = clearTimeoutRef(probeTimer)
     scrollTimer = clearTimeoutRef(scrollTimer)
-    clearClock()
+    clockTimer = clearIntervalRef(clockTimer)
+    disconnectClock()
+    clearAnimTimer()
   }
 
   function unmount() {
@@ -314,6 +540,7 @@ export function createOtterPet(
     syncBubbleView = undefined
     petLife?.abort()
     petLife = undefined
+    try { host?.removeAttribute?.('data-tb-otter-host') } catch { /* detached */ }
     mounted?.dispose()
     mounted = undefined
     host = null
@@ -351,6 +578,7 @@ export function createOtterPet(
     host = target
     eventTarget = listenerTarget
     mounted = next
+    target.setAttribute?.('data-tb-otter-host', '')
     const life = petLife = new AbortController()
     const { container } = next
     container.classList.add('tb-otter-pet')
@@ -365,8 +593,19 @@ export function createOtterPet(
     const spark = doc.createElement('span')
     spark.className = 'tb-otter-spark'
     spark.hidden = true
-    const svg = buildOtterSvg(doc)
-    stage.append(svg)
+
+    // Keep the drawable surface small; wide animated strips regressed scrolling in 1.1.7.
+    const otterCanvas = doc.createElement('canvas')
+    const otterCtx = typeof otterCanvas.getContext === 'function' ? otterCanvas.getContext('2d') : null
+    if (otterCtx) {
+      otterCanvas.className = 'tb-otter-canvas'
+      otterCanvas.width = 34 * OTTER_SCALE
+      otterCanvas.height = (23 + OTTER_HEADROOM) * OTTER_SCALE
+      otterCanvas.setAttribute('aria-hidden', 'true')
+      stage.append(otterCanvas)
+    } else {
+      stage.append(buildOtterSvg(doc))
+    }
 
     // Compact bubbling timer beside the otter: LatticeLoader 3x3 pixel matrix + tabular clock
     const bubble = doc.createElement('div')
@@ -376,26 +615,44 @@ export function createOtterPet(
     pill.className = 'tb-otter-pill'
     const lattice = doc.createElement('span')
     lattice.className = 'tb-otter-lattice'
-    const latticeRun = doc.createElement('span')
-    latticeRun.className = 'tb-otter-lattice-run'
-    const latticeMark = doc.createElement('span')
-    latticeMark.className = 'tb-otter-lattice-mark'
-    LATTICE_ORBIT_3.forEach((unit, idx) => {
-      const runCell = doc.createElement('span')
-      runCell.className = unit === null ? 'tb-otter-cell tb-otter-cell-hole' : 'tb-otter-cell tb-otter-cell-lit'
-      if (unit !== null && runCell.style) runCell.style.animationDelay = `${Math.round(unit * LATTICE_STEP_MS)}ms`
-      latticeRun.append(runCell)
-
-      const markCell = doc.createElement('span')
-      markCell.className = LATTICE_DONE_3.has(idx) ? 'tb-otter-cell tb-otter-cell-done' : 'tb-otter-cell'
-      latticeMark.append(markCell)
-    })
-    lattice.append(latticeRun, latticeMark)
+    const latticeCanvas = doc.createElement('canvas')
+    const latticeCtx = typeof latticeCanvas.getContext === 'function' ? latticeCanvas.getContext('2d') : null
+    if (latticeCtx) {
+      latticeCanvas.className = 'tb-otter-lattice-canvas'
+      latticeCanvas.width = 26
+      latticeCanvas.height = 26
+      latticeCanvas.setAttribute('aria-hidden', 'true')
+      lattice.append(latticeCanvas)
+    } else {
+      const latticeRun = doc.createElement('span')
+      latticeRun.className = 'tb-otter-lattice-run'
+      const latticeMark = doc.createElement('span')
+      latticeMark.className = 'tb-otter-lattice-mark'
+      LATTICE_ORBIT_3.forEach((unit, idx) => {
+        const runCell = doc.createElement('span')
+        runCell.className = unit === null ? 'tb-otter-cell tb-otter-cell-hole' : 'tb-otter-cell tb-otter-cell-lit'
+        latticeRun.append(runCell)
+        const markCell = doc.createElement('span')
+        markCell.className = LATTICE_DONE_3.has(idx) ? 'tb-otter-cell tb-otter-cell-done' : 'tb-otter-cell'
+        latticeMark.append(markCell)
+      })
+      lattice.append(latticeRun, latticeMark)
+    }
 
     const clock = doc.createElement('span')
     clock.className = 'tb-otter-time'
-    clock.textContent = '0.0s'
-    pill.append(lattice, clock)
+    clock.textContent = '0s'
+    const status = doc.createElement('span')
+    status.className = 'tb-otter-status'
+    const copy = doc.createElement('span')
+    copy.className = 'tb-otter-copy'
+    const flight = el(doc, 'svg', { class: 'tb-otter-flight', viewBox: '0 0 46 12', 'aria-hidden': 'true', focusable: 'false' },
+      el(doc, 'path', { d: 'M1 8C11 8 12 3 28 5', 'stroke-dasharray': '2 3' }),
+      el(doc, 'path', { d: 'M32 4L44 1L40 10L37 6L32 4Z M37 6L44 1' }),
+    )
+    copy.append(flight, status)
+    pill.append(lattice, copy, clock)
+    const chinese = (doc.documentElement?.lang || win?.navigator?.language || 'zh').toLowerCase().startsWith('zh')
 
     const trailMd = doc.createElement('span')
     trailMd.className = 'tb-otter-trail tb-otter-trail-md'
@@ -407,10 +664,64 @@ export function createOtterPet(
     container.append(shadow, stage, spark, bubble)
 
     const baseMood = (): OtterMood => (working ? 'working' : 'idle')
+    const motion = win?.matchMedia?.('(prefers-reduced-motion: reduce)')
+    let reducedMotion = motion?.matches ?? false
+    const isReduced = () => reducedMotion
+    let hovered = false
+    let moodStartedAt = Date.now()
+    let cachedAccent = '#19a785'
+    let composing = false, inputUntil = 0
+
+    const refreshAccent = () => {
+      if (!win?.getComputedStyle) return
+      try {
+        const val = win.getComputedStyle(pill).getPropertyValue('--ll-color').trim()
+        if (val) cachedAccent = val
+      } catch { /* ignore */ }
+    }
+
+    const paintFrame = () => {
+      const now = Date.now()
+      const reduced = isReduced()
+      if (otterCtx) {
+        const mood = (container.dataset.tbPetMood as OtterMood) || 'idle'
+        const pose = reduced ? REST_POSE : poseForMood(mood, now - moodStartedAt, hovered)
+        drawOtterFrame(otterCtx, pose, cachedAccent)
+      }
+      if (latticeCtx && !bubble.hidden) {
+        const state = bubble.dataset.tbBubbleState === 'done' ? 'done' : 'working'
+        const phase = reduced || state === 'done' ? 0 : (now - moodStartedAt) / LATTICE_STEP_MS
+        drawLatticeFrame(latticeCtx, state, phase, cachedAccent)
+      }
+    }
+
+    const syncAnimLoop = () => {
+      paintFrame()
+      if ((!otterCtx && !latticeCtx) || !win?.requestAnimationFrame || life.signal.aborted || isDocumentHidden(doc) || isReduced()) {
+        clearAnimTimer()
+        return
+      }
+      if (animTimer !== undefined) return
+      let lastPaint = -1
+      const tick = () => {
+        if (life.signal.aborted || isDocumentHidden(doc) || isReduced()) { clearAnimTimer(); return }
+        const now = Date.now(), fps = composing || now < inputUntil ? 30 : 60
+        const frame = Math.floor(now * fps / 1000)
+        if (frame === lastPaint || animFrame !== undefined) return
+        lastPaint = frame
+        animFrame = win.requestAnimationFrame(() => {
+          animFrame = undefined
+          if (!life.signal.aborted && !isDocumentHidden(doc) && !isReduced()) paintFrame()
+        })
+      }
+      // A short timer avoids waking the full page at 144 Hz just to skip most paints.
+      animTimer = win.setInterval(tick, 1000 / 60)
+      tick()
+    }
 
     const scheduleIdleQuirk = () => {
       idleTimer = clearTimeoutRef(idleTimer)
-      if (!detectActivity || life.signal.aborted || !win || isDocumentHidden(doc) || working) return
+      if (!detectActivity || life.signal.aborted || !win || isDocumentHidden(doc) || working || isReduced()) return
       const delay = IDLE_MIN_MS + Math.floor(Math.random() * IDLE_SPAN_MS)
       idleTimer = win.setTimeout(() => {
         idleTimer = undefined
@@ -426,7 +737,13 @@ export function createOtterPet(
       if (life.signal.aborted || isDocumentHidden(doc)) return
       moodTimer = clearTimeoutRef(moodTimer)
       if (mood !== 'typing') typingExtended = false
-      if (container.dataset.tbPetMood !== mood) container.dataset.tbPetMood = mood
+      const changed = container.dataset.tbPetMood !== mood
+      if (changed) {
+        container.dataset.tbPetMood = mood
+        moodStartedAt = Date.now()
+        // Let the existing frame loop paint typing; do not draw inside the editor's input event.
+        if (mood !== 'typing') syncAnimLoop()
+      }
       if (durationMs > 0 && win) {
         moodTimer = win.setTimeout(() => {
           moodTimer = undefined
@@ -436,7 +753,12 @@ export function createOtterPet(
             setMood('typing', durationMs)
             return
           }
-          container.dataset.tbPetMood = baseMood()
+          const nextMood = baseMood()
+          if (container.dataset.tbPetMood !== nextMood) {
+            container.dataset.tbPetMood = nextMood
+            moodStartedAt = Date.now()
+            syncAnimLoop()
+          }
           if (!working) scheduleIdleQuirk()
         }, durationMs)
       }
@@ -458,8 +780,10 @@ export function createOtterPet(
     }
 
     const renderClock = () => {
+      const nextStatus = working ? (chinese ? '正在执行' : 'Working') : (chinese ? '已结束' : 'Finished')
+      if (status.textContent !== nextStatus) status.textContent = nextStatus
       if (working && startedAt !== undefined) {
-        const nextText = formatElapsedClock(Date.now() - startedAt)
+        const nextText = formatElapsedClock(hostElapsedMs ?? Date.now() - startedAt)
         if (clock.textContent !== nextText) clock.textContent = nextText
       } else if (finishedElapsedMs !== undefined) {
         const nextText = formatElapsedClock(finishedElapsedMs)
@@ -467,35 +791,57 @@ export function createOtterPet(
       }
     }
 
+    const adoptHostElapsed = (elapsed: number | undefined) => {
+      hostElapsedMs = elapsed
+      if (elapsed !== undefined) startedAt = Date.now() - elapsed
+    }
+    const watchHostClock = (element: Element | undefined) => {
+      if (clockElement === element) return
+      disconnectClock()
+      if (!element || !win) return
+      clockElement = element
+      clockObserver = new win.MutationObserver(() => {
+        if (clockElement !== element || !working || life.signal.aborted || isDocumentHidden(doc)) return
+        adoptHostElapsed(parseHostElapsedMs(element.textContent))
+        renderClock()
+      })
+      clockObserver.observe(element, { childList: true, characterData: true, subtree: true })
+    }
+
     const syncClockInterval = () => {
-      clearClock()
+      clockTimer = clearIntervalRef(clockTimer)
       if (!working || scrollTimer !== undefined || isDocumentHidden(doc) || !win?.setInterval || life.signal.aborted) return
-      const reduced = win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-      const stepMs = reduced ? 1000 : 100
-      let probeTicks = 0
       clockTimer = win.setInterval(() => {
-        if (life.signal.aborted || isDocumentHidden(doc) || !working) { clearClock(); return }
-        probeTicks++
-        if (detectActivity && (reduced || probeTicks % 10 === 0)) {
+        if (life.signal.aborted || isDocumentHidden(doc) || !working) { clockTimer = clearIntervalRef(clockTimer); return }
+        if (detectActivity) {
           const next = detectActivity()
           if (!next.active || (next.sessionKey !== undefined && next.sessionKey !== activeSessionKey)) {
             syncActivity()
             return
           }
+          adoptHostElapsed(next.elapsedMs)
+          watchHostClock(next.elapsedElement)
         }
         renderClock()
-      }, stepMs)
+      }, 1000)
     }
 
     const showBubble = (state: 'working' | 'done') => {
-      bubble.dataset.tbBubbleState = state
+      const stateChanged = bubble.dataset.tbBubbleState !== state || bubble.hidden
+      if (bubble.dataset.tbBubbleState !== state) bubble.dataset.tbBubbleState = state
       renderClock()
-      bubble.hidden = false
+      if (bubble.hidden) bubble.hidden = false
+      if (stateChanged) {
+        refreshAccent()
+        syncAnimLoop()
+      }
     }
 
     const hideBubble = () => {
-      bubble.hidden = true
-      delete bubble.dataset.tbBubbleState
+      const wasVisible = !bubble.hidden
+      if (wasVisible) bubble.hidden = true
+      if ('tbBubbleState' in bubble.dataset) delete bubble.dataset.tbBubbleState
+      if (wasVisible) syncAnimLoop()
     }
 
     const syncActivity = () => {
@@ -511,28 +857,35 @@ export function createOtterPet(
           working = true
           activeSessionKey = info.sessionKey
           startedAt = info.elapsedMs !== undefined ? now - Math.max(0, info.elapsedMs) : now
-        } else if (info.elapsedMs !== undefined && startedAt !== undefined && info.elapsedMs > (now - startedAt) + 2500) {
-          // Only catch forward to a newer Host clock so elapsed time stays monotonic within one session.
-          startedAt = now - info.elapsedMs
         }
+        adoptHostElapsed(info.elapsedMs)
         idleTimer = clearTimeoutRef(idleTimer)
         if (!isDocumentHidden(doc)) {
           if (container.dataset.tbPetMood !== 'hop' && container.dataset.tbPetMood !== 'typing') {
             moodTimer = clearTimeoutRef(moodTimer)
-            container.dataset.tbPetMood = 'working'
+            if (container.dataset.tbPetMood !== 'working') {
+              container.dataset.tbPetMood = 'working'
+              moodStartedAt = now
+            }
           }
           showBubble('working')
+          watchHostClock(info.elapsedElement)
           syncClockInterval()
+          syncAnimLoop()
         } else {
-          clearClock()
+          clockTimer = clearIntervalRef(clockTimer)
+          disconnectClock()
+          clearAnimTimer()
         }
       } else {
         const wasWorking = working
         const elapsed = startedAt !== undefined ? Math.max(0, now - startedAt) : 0
         working = false
+        hostElapsedMs = undefined
         startedAt = undefined
         activeSessionKey = info.sessionKey
-        clearClock()
+        clockTimer = clearIntervalRef(clockTimer)
+        disconnectClock()
 
         if (wasWorking && !sessionChanged && elapsed >= 1000 && !isDocumentHidden(doc) && win) {
           finishedElapsedMs = elapsed
@@ -551,13 +904,19 @@ export function createOtterPet(
           hideBubble()
           if (container.dataset.tbPetMood === 'working') {
             container.dataset.tbPetMood = 'idle'
+            moodStartedAt = now
+            syncAnimLoop()
           }
           scheduleIdleQuirk()
         }
       }
     }
 
-    syncBubbleView = syncActivity
+    syncBubbleView = () => {
+      refreshAccent()
+      syncActivity()
+      if (!detectActivity) paintFrame()
+    }
 
     const scheduleSubmitProbe = () => {
       if (!detectActivity || !win || life.signal.aborted || isDocumentHidden(doc)) return
@@ -573,8 +932,16 @@ export function createOtterPet(
       setMood('hop', 720)
       triggerSpark()
     }
+    const onHover = (nextHover: boolean) => {
+      if (hovered === nextHover) return
+      hovered = nextHover
+      moodStartedAt = Date.now()
+      syncAnimLoop()
+    }
     const onInput = () => {
-      if (life.signal.aborted || isDocumentHidden(doc) || container.dataset.tbPetMood === 'hop') return
+      if (life.signal.aborted || isDocumentHidden(doc)) return
+      inputUntil = Date.now() + 160
+      if (container.dataset.tbPetMood === 'hop') return
       if (container.dataset.tbPetMood === 'typing' && moodTimer !== undefined) {
         typingExtended = true
         return
@@ -594,9 +961,10 @@ export function createOtterPet(
     }
     const onScroll = (event: Event) => {
       if (!detectActivity || !win || life.signal.aborted || isDocumentHidden(doc)) return
-      // Host tail-follow also scrolls; only wheel intent starts muting, then scroll extends it.
+      // Mute DOM clock writes and activity probes while scrolling; keep canvas playback continuous.
       if (event.type === 'scroll' && scrollTimer === undefined) return
-      clearClock()
+      clockTimer = clearIntervalRef(clockTimer)
+      disconnectClock()
       scrollTimer = clearTimeoutRef(scrollTimer)
       scrollTimer = win.setTimeout(() => {
         scrollTimer = undefined
@@ -616,29 +984,43 @@ export function createOtterPet(
       watchScrolling(hidden)
       if (hidden) {
         clearTimers()
+        composing = false
+        inputUntil = 0
         container.dataset.tbPetMood = 'idle'
         spark.hidden = true
         spark.classList.remove('tb-otter-spark-pop')
       } else {
+        refreshAccent()
+        moodStartedAt = Date.now()
         if (detectActivity) syncActivity()
         else if (working) {
           container.dataset.tbPetMood = 'working'
           showBubble('working')
           syncClockInterval()
         }
+        syncAnimLoop()
       }
     }
 
     const opts = { signal: life.signal, passive: true } as const
     container.addEventListener('click', onPetClick, { signal: life.signal })
     container.addEventListener('pointerdown', e => e.stopPropagation(), { signal: life.signal })
-    listenerTarget.addEventListener('input', onInput, opts)
+    container.addEventListener('pointerenter', () => onHover(true), opts)
+    container.addEventListener('pointerleave', () => onHover(false), opts)
+    // Lexical stops input propagation at the editor root, before ancestor bubble listeners.
+    const inputOpts = { ...opts, capture: true }
+    listenerTarget.addEventListener('input', onInput, inputOpts)
+    listenerTarget.addEventListener('compositionstart', () => { composing = true }, inputOpts)
+    listenerTarget.addEventListener('compositionend', () => { composing = false; inputUntil = Date.now() + 160 }, inputOpts)
     listenerTarget.addEventListener('keydown', onKeydown, opts)
     listenerTarget.addEventListener('focusin', onFocusIn, opts)
     if (detectActivity) listenerTarget.addEventListener('click', onComposerClick, opts)
     watchScrolling(isDocumentHidden(doc))
     watchVisibility(doc, onVis, life.signal)
+    motion?.addEventListener?.('change', () => { reducedMotion = motion.matches; syncAnimLoop() }, { signal: life.signal })
+    refreshAccent()
     syncActivity()
+    syncAnimLoop()
     if (!working) scheduleIdleQuirk()
   }
 

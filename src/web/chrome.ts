@@ -22,6 +22,7 @@ export type WindowChromeState = {
   hostScheme: Scheme
   accent: string | null
   allowThemeSource: boolean
+  schemeOverride?: boolean
 }
 
 export function createWindowChrome(doc: Document) {
@@ -36,6 +37,9 @@ export function createWindowChrome(doc: Document) {
   let appliedDarkAttr: string | null = null
   let savedDarkBody: HTMLElement | null = null
   let savedDarkValue: string | null = null
+  let schemeOverridden = false
+  let savedRootScheme: string | null = null
+  let savedRootSchemePriority = ''
   let lastSig = ''
 
   function restoreThemeSource(hostScheme?: Scheme) {
@@ -73,15 +77,37 @@ export function createWindowChrome(doc: Document) {
     lastBody = null
   }
 
-  function update({ active, effective, hostScheme, accent, allowThemeSource }: WindowChromeState) {
+  function restoreRootScheme() {
+    if (!schemeOverridden) return
+    if (savedRootScheme) root.style?.setProperty?.('color-scheme', savedRootScheme, savedRootSchemePriority)
+    else root.style?.removeProperty?.('color-scheme')
+    schemeOverridden = false
+    savedRootScheme = null
+    savedRootSchemePriority = ''
+  }
+
+  function update({ active, effective, hostScheme, accent, allowThemeSource, schemeOverride = false }: WindowChromeState) {
     if (!active) {
       meta?.remove(); meta = undefined
       wcoSync?.remove(); wcoSync = undefined
       clearBodyVar()
+      restoreRootScheme()
       restoreDarkAttr(hostScheme)
       restoreThemeSource(hostScheme)
       lastSig = ''
       return
+    }
+    if (schemeOverride && root.style?.setProperty) {
+      if (!schemeOverridden) {
+        savedRootScheme = root.style.getPropertyValue?.('color-scheme') || null
+        savedRootSchemePriority = root.style.getPropertyPriority?.('color-scheme') || ''
+        schemeOverridden = true
+      }
+      if (root.style.getPropertyValue?.('color-scheme') !== effective || root.style.getPropertyPriority?.('color-scheme') !== 'important') {
+        root.style.setProperty('color-scheme', effective, 'important')
+      }
+    } else {
+      restoreRootScheme()
     }
     const color = titlebarTone(accent, effective)
     if (!meta) {
@@ -166,6 +192,7 @@ export function createWindowChrome(doc: Document) {
     meta?.remove(); meta = undefined
     wcoSync?.remove(); wcoSync = undefined
     clearBodyVar()
+    restoreRootScheme()
     restoreDarkAttr(hostScheme)
     restoreThemeSource(hostScheme)
     lastSig = ''

@@ -22,7 +22,7 @@ const PET_ANCHORS = [
 const PET_WATCH = '[data-testid="todo-panel"], [data-queue-dock], [data-composer-top-bar], [data-composer-card]'
 const ACTIVITY_WATCH = '[data-chat-running], [data-conversation-session]'
 const WEB_STOP_BTN = '[data-toolbar-fixed="end"] button svg rect[width="10"][height="10"]'
-const STRUCTURE_WATCH = `${APP}, ${COMPOSER_SEAT}, ${PET_WATCH}, ${ACTIVITY_WATCH}, [data-chat-flow], [data-conversation-content], [data-host-extension-page="theme-background"], [data-cx-region="sidebar"]`
+const STRUCTURE_WATCH = `${APP}, ${COMPOSER_SEAT}, ${PET_WATCH}, ${ACTIVITY_WATCH}, [data-chat-flow], [data-conversation-content], [data-host-extension-page="theme-background"], [data-cx-region="sidebar"], [data-web-extensions], [data-web-extension-detail]`
 const SKIP_SCAN_TAGS = new Set(['SPAN', 'CODE', 'PRE', 'P', 'LI', 'A', 'STRONG', 'EM', 'SVG', 'PATH', 'BR', 'TR', 'TD', 'TH', 'G', 'CIRCLE', 'RECT', 'LINE'])
 const PREVIEW = 'data-codexhost-wallpaper-previewing'
 const WINDOWS_TITLEBAR = 'data-windows-titlebar'
@@ -58,7 +58,7 @@ export function activate(api: WebApi): Dispose {
     }
     const runningEl = cachedRunningEl
     const sessionKey = cachedSessionEl?.getAttribute('data-conversation-session') ?? undefined
-    if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent) }
+    if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent), elapsedElement: runningEl }
     return { active: !!cachedComposerCard?.querySelector(WEB_STOP_BTN), sessionKey }
   }
   const pet = createOtterPet(doc, PET_ANCHORS, host => api.dom.mount(host, 'append'), COMPOSER, { detectActivity: detectWebActivity })
@@ -82,17 +82,47 @@ export function activate(api: WebApi): Dispose {
     if (!cachedPageHost?.isConnected) cachedPageHost = cachedApp?.querySelector('[data-host-extension-page="theme-background"]') ?? null
     if (!cachedSidebarEl?.isConnected || !cachedSidebarEl.matches('[data-cx-region="sidebar"]')) cachedSidebarEl = cachedApp?.querySelector('[data-cx-region="sidebar"]') ?? null
     const next = new Map<Element, string[]>()
+    const addMark = (el: Element | null | undefined, name: string) => {
+      if (!el) return
+      const list = next.get(el)
+      if (list) { if (!list.includes(name)) list.push(name) }
+      else next.set(el, [name])
+    }
     for (const [host, name] of [[cachedPageHost, 'page-column'], [cachedSidebarEl, 'sidebar-column']] as const) {
       let column = host?.parentElement
       while (column && column.parentElement !== cachedApp) column = column.parentElement
       if (name === 'sidebar-column') cachedSidebarCol = column ?? null
-      if (column && (name !== 'page-column' || column.tagName === 'DIV')) next.set(column, [...next.get(column) ?? [], name])
+      if (column && (name !== 'page-column' || column.tagName === 'DIV')) addMark(column, name)
+    }
+    const pageTablist = cachedPageHost?.closest?.('[role="tabpanel"]')?.previousElementSibling
+    if (pageTablist?.getAttribute('role') === 'tablist') addMark(pageTablist, 'page-tablist')
+    const extRoot = cachedApp?.querySelector('[data-web-extensions]')
+    if (extRoot) {
+      for (const child of extRoot.children) {
+        if (child.tagName !== 'DIV') continue
+        for (const grand of child.children) {
+          if (grand.tagName === 'NAV' && grand.getAttribute('role') === 'tablist') { addMark(child, 'ext-sticky'); break }
+        }
+      }
+    }
+    const detail = doc.querySelector('[data-web-extension-detail]')
+    const detailDialog = detail?.parentElement
+    if (detailDialog && detailDialog.getAttribute('role') === 'dialog' && detailDialog.getAttribute('aria-modal') === 'true' &&
+      detailDialog.getAttribute('data-shortcut-modal') !== 'settings') {
+      addMark(detailDialog, 'ext-detail-dialog')
+    }
+    if (cachedSidebarEl) {
+      const treeParent = cachedSidebarEl.querySelector('[role="tree"]')?.parentElement
+      if (treeParent?.tagName === 'DIV') addMark(treeParent, 'sidebar-tree-wrap')
+      for (const mark of cachedSidebarEl.querySelectorAll('[data-codexhost-mark], [data-codexhost-wordmark]')) {
+        addMark(mark.closest('button'), 'brand-btn')
+      }
     }
     // Slot wrappers can sit between phase and content; preserve the former descendant selector exactly.
     for (const content of doc.querySelectorAll('[data-conversation-content]')) {
       for (let parent = content.parentElement; parent; parent = parent.parentElement) {
         if (parent.hasAttribute('data-phase') && parent.getAttribute('data-cx-region') !== 'conversation') {
-          next.set(parent, [...next.get(parent) ?? [], 'conversation-shell'])
+          addMark(parent, 'conversation-shell')
         }
       }
     }
@@ -103,7 +133,8 @@ export function activate(api: WebApi): Dispose {
       else columnMarks.delete(el)
     }
   }
-  function syncPet() { if (active && !api.signal.aborted) pet.sync(!forced.matches) }
+  const petEnabled = () => !forced.matches && config?.otterPet !== false
+  function syncPet() { if (active && !api.signal.aborted) pet.sync(petEnabled()) }
   function applyMarks() {
     if (!active || api.signal.aborted || !body) return
     const host = scheme()
@@ -119,6 +150,7 @@ export function activate(api: WebApi): Dispose {
       hostScheme: host,
       accent: config?.accent ?? null,
       allowThemeSource: !(config?.schedule.enabled && config.schedule.mode === 'system'),
+      schemeOverride: marks.has('scheme-override'),
     })
   }
   function stateChanged(result: RenderState) {
@@ -203,7 +235,7 @@ export function activate(api: WebApi): Dispose {
   }
   const structure = new MutationObserver(records => {
     const appHealthy = doc.body === body && !!mount?.container.isConnected && !!mount.container.parentElement?.matches(APP)
-    let needsPet = !forced.matches && pet.hasLostHost(), needsColumns = false
+    let needsPet = petEnabled() && pet.hasLostHost(), needsColumns = false
     if (appHealthy) {
       const petHealthy = pet.isHealthy()
       for (const record of records) {

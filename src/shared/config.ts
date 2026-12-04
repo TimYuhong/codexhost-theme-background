@@ -50,6 +50,7 @@ export type Profile = { id: string; name: string; createdAt: number; appearance:
 export type ThemeConfig = Appearance & ProfileMedia & {
   schemaVersion: 2
   respectReducedTransparency: boolean
+  otterPet: boolean
   regenerateOnReload: boolean
   rotation: Rotation
   profiles: Profile[]
@@ -66,7 +67,7 @@ function surfaces<T>(make: (surface: Surface) => T): Record<Surface, T> {
 const placement: Placement = { mode: 'fill', zoom: 1, panX: 0.5, panY: 0.5 }
 const V1_OPACITIES = { bg: 75, sidebar: 75, card: 100, input: 100, settings: 75 }
 export const NATIVE_DEFAULT: ThemeConfig = {
-  schemaVersion: 2, accent: null, schemeOverride: 'auto', respectReducedTransparency: false,
+  schemaVersion: 2, accent: null, schemeOverride: 'auto', respectReducedTransparency: false, otterPet: true,
   opacities: { bg: 85, sidebar: 90, card: 85, input: 85, settings: 90 },
   blurs: surfaces(() => 0), strokes: surfaces(() => ({ width: 0, color: 'auto', customColor: '#808080' })),
   source: { kind: 'none' }, regenerateOnReload: false, placement, videoPlacement: { ...placement }, opacity: 85, blur: 0,
@@ -199,7 +200,7 @@ export function normalizeConfig(raw: unknown): ConfigRead {
   }
   const profileId = (value: unknown) => { const id = uuid(value); return id && ids.has(id) ? id : null }
   return { state: 'ready', config: {
-    schemaVersion: 2, ...readAppearance(raw, raw.schemaVersion === 1), respectReducedTransparency: raw.respectReducedTransparency === true,
+    schemaVersion: 2, ...readAppearance(raw, raw.schemaVersion === 1), respectReducedTransparency: raw.respectReducedTransparency === true, otterPet: raw.otterPet !== false,
     source: source.kind === 'rotation' && source.poolId !== poolId ? { kind: 'none' } : source,
     regenerateOnReload: raw.regenerateOnReload === true, placement: readPlacement(raw.placement), videoPlacement: readPlacement(raw.videoPlacement),
     font: readFont(raw.font),

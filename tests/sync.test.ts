@@ -451,6 +451,7 @@ test('otter composer pet mounts official silhouette, reacts to typing and clicks
       remove: (c: string) => { this.#classes.delete(c); this.className = [...this.#classes].join(' ') },
     }
     setAttribute(k: string, v: string) { this.attrs.set(k, v) }
+    removeAttribute(k: string) { this.attrs.delete(k) }
     toggleAttribute(k: string, force?: boolean) { if (force === false) this.attrs.delete(k); else this.attrs.set(k, '') }
     append(...nodes: FakeNode[]) { for (const n of nodes) { n.parent = this; this.children.push(n) } }
     remove() { if (!this.parent) return; this.parent.children = this.parent.children.filter(c => c !== this); this.parent = null }
@@ -479,6 +480,7 @@ test('otter composer pet mounts official silhouette, reacts to typing and clicks
 
   pet.sync(true)
   assert.equal(pet.isHealthy(), true)
+  assert.equal(hostEl.attrs.has('data-tb-otter-host'), true)
   assert.equal(hostEl.children.length, 1)
   const petBox = hostEl.children[0]
   assert.equal(petBox.dataset.tbPetMood, 'idle')
@@ -612,9 +614,10 @@ test('otter composer pet mounts official silhouette, reacts to typing and clicks
   assert.equal(pageBComposer.children.length, 1)
   desktopPet.dispose()
 
-  // Dispose removes DOM and clears timers
+  // Dispose removes DOM, clears host mark, and clears timers
   pet.dispose()
   assert.equal(pet.isHealthy(), false)
+  assert.equal(hostEl.attrs.has('data-tb-otter-host'), false)
   assert.equal(hostEl.children.length, 0)
   assert.equal(timers.size, 0)
   assert.equal(getEventListeners(win, 'codexhost:window-hidden-change').length, 0)
@@ -625,10 +628,10 @@ test('otter composer pet mounts official silhouette, reacts to typing and clicks
 })
 
 test('otter pet sprouts bubbling thinking timer during task execution, preserves timer across migrations/hide, and celebrates on completion', () => {
-  assert.equal(formatElapsedClock(-500), '0.0s')
-  assert.equal(formatElapsedClock(5000), '5.0s')
-  assert.equal(formatElapsedClock(12340), '12.3s')
-  assert.equal(formatElapsedClock(83000), '1m 23.0s')
+  assert.equal(formatElapsedClock(-500), '0s')
+  assert.equal(formatElapsedClock(5000), '5s')
+  assert.equal(formatElapsedClock(12340), '12s')
+  assert.equal(formatElapsedClock(83000), '1m 23s')
   assert.equal(formatElapsedClock(3725000), '1h 02m')
   assert.equal(parseHostElapsedMs('深度思考中 12秒'), 12000)
   assert.equal(parseHostElapsedMs('Deep diving for 1m 23s'), 83000)
@@ -642,6 +645,15 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     hidden = false
     dataset: Record<string, string> = {}
     style: Record<string, string> = {}
+    capturedInput = new EventTarget()
+    override addEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: AddEventListenerOptions | boolean) {
+      if (typeof options === 'object' && options.capture) this.capturedInput.addEventListener(type, listener, options)
+      else super.addEventListener(type, listener, options)
+    }
+    override dispatchEvent(event: Event) {
+      this.capturedInput.dispatchEvent(event)
+      return super.dispatchEvent(event)
+    }
     attrs = new Map<string, string>()
     children: FakeNode[] = []
     parent: FakeNode | null = null
@@ -653,6 +665,7 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     get offsetWidth() { return 68 }
     classList = { add: (...c: string[]) => c.forEach(x => this.#classes.add(x)), remove: (...c: string[]) => c.forEach(x => this.#classes.delete(x)) }
     setAttribute(k: string, v: string) { this.attrs.set(k, v) }
+    removeAttribute(k: string) { this.attrs.delete(k) }
     toggleAttribute(k: string, force?: boolean) { if (force === false) this.attrs.delete(k); else this.attrs.set(k, '') }
     append(...nodes: FakeNode[]) { for (const n of nodes) { n.parent = this; this.children.push(n) } }
     remove() { if (!this.parent) return; const i = this.parent.children.indexOf(this); if (i >= 0) this.parent.children.splice(i, 1); this.parent = null }
@@ -668,13 +681,29 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     const intervals = new Map<number, { fn: () => void; ms: number }>()
     let tid = 0
     let reducedMotion = false
+    let mediaQueries = 0
+    const clockObservers: ClockObserver[] = []
+    class ClockObserver {
+      target: unknown
+      callback: () => void
+      constructor(callback: () => void) { this.callback = callback; clockObservers.push(this) }
+      observe(target: unknown, options: MutationObserverInit) {
+        this.target = target
+        assert.deepEqual(options, { childList: true, characterData: true, subtree: true })
+      }
+      disconnect() { this.target = undefined }
+    }
+    const hostClock = makeNode('span')
+    hostClock.textContent = '1m 23s'
+    const motion = Object.defineProperty(new EventTarget(), 'matches', { get: () => reducedMotion })
     const root = makeNode('host'), composer = makeNode('div'), dock = makeNode('div')
     root.append(composer, dock)
     let useDock = false
     const win = Object.assign(new EventTarget(), {
       __codexhostWindowHidden: false,
+      MutationObserver: ClockObserver,
       navigator: { language: 'zh-CN' },
-      matchMedia: (q: string) => ({ matches: q.includes('prefers-reduced-motion') ? reducedMotion : false }),
+      matchMedia: () => { mediaQueries++; return motion },
       setTimeout: (fn: () => void, ms: number) => { const id = ++tid; timeouts.set(id, { fn, ms }); return id },
       clearTimeout: (id: number) => { timeouts.delete(id) },
       setInterval: (fn: () => void, ms: number) => { const id = ++tid; intervals.set(id, { fn, ms }); return id },
@@ -690,7 +719,12 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     }) as unknown as Document
 
     let probes = 0
-    let activity: { active: boolean; sessionKey?: string; elapsedMs?: number } = { active: false, sessionKey: 's1' }
+    let activity: { active: boolean; sessionKey?: string; elapsedMs?: number; elapsedElement?: Element } = { active: false, sessionKey: 's1' }
+    const hostTime = (ms: number) => {
+      activity.elapsedMs = ms
+      hostClock.textContent = formatElapsedClock(ms)
+      for (const observer of clockObservers) if (observer.target === hostClock) observer.callback()
+    }
     const pet = createOtterPet(doc, ['[data-queue-dock]', '[data-composer-card]'], target => {
       const container = makeNode('div')
       ;(target as unknown as FakeNode).append(container)
@@ -701,56 +735,69 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     const box = composer.children[0]
     const bubble = box.children[3]
     const pill = bubble.children[0]
-    assert.equal(pill.children.length, 2)
-    const lattice = pill.children[0], clock = pill.children[1]
+    assert.equal(pill.children.length, 3)
+    const lattice = pill.children[0], copy = pill.children[1], status = copy.children[1], clock = pill.children[2]
+    assert.equal(copy.children[0].tag, 'svg', 'the decoration stays above the status, separate from the animated icon')
     const latticeRun = lattice.children[0], latticeMark = lattice.children[1]
     assert.equal(bubble.hidden, true)
     assert.equal(intervals.size, 0)
-    // Verify LatticeLoader 3x3 pixel matrix (8 lit orbital cells + 1 center hole; 4 pixel checkmark cells)
+    // Verify fallback LatticeLoader 3x3 pixel matrix (8 lit orbital cells + 1 center hole; 4 pixel checkmark cells)
     assert.equal(latticeRun.children.length, 9)
     assert.equal(latticeRun.children.filter(c => c.className.includes('tb-otter-cell-lit')).length, 8)
     assert.equal(latticeRun.children[4].className.includes('tb-otter-cell-hole'), true)
-    assert.equal(latticeRun.children[0].style.animationDelay, '0ms')
-    assert.equal(latticeRun.children[1].style.animationDelay, '108ms')
     assert.equal(latticeMark.children.length, 9)
     assert.deepEqual(
       latticeMark.children.map((c, i) => (c.className.includes('tb-otter-cell-done') ? i : -1)).filter(i => i >= 0),
       [2, 3, 5, 7],
     )
 
-    // Task begins (already 83s in on host) -> working mood + compact lattice/clock bubble
-    activity = { active: true, sessionKey: 's1', elapsedMs: 83000 }
+    // Task begins (already 83s in on host) -> working mood + compact lattice/clock bubble at 1s cadence
+    activity = { active: true, sessionKey: 's1', elapsedMs: 83000, elapsedElement: hostClock as unknown as Element }
     pet.sync(true)
     assert.equal(box.dataset.tbPetMood, 'working')
     assert.equal(bubble.hidden, false)
     assert.equal(bubble.dataset.tbBubbleState, 'working')
-    assert.equal(clock.textContent, '1m 23.0s')
+    assert.equal(clock.textContent, '1m 23s')
+    assert.equal(status.textContent, '正在执行')
+    assert.equal(status.children.length, 0, 'only one status line, without companion copy')
     assert.equal(intervals.size, 1)
-    assert.equal([...intervals.values()][0].ms, 100)
+    assert.equal([...intervals.values()][0].ms, 1000)
+    now += 150
+    hostTime(84000)
+    assert.equal(clock.textContent, '1m 24s', 'Host second changes are mirrored before the independent timer ticks')
+    hostTime(83000)
+    assert.equal(clock.textContent, '1m 23s', 'a one-second Host correction is accepted in either direction')
+    assert.equal(clockObservers.filter(o => o.target).length, 1, 'observe only the small Host clock')
     doc.dispatchEvent(new Event('scroll'))
     assert.equal(intervals.size, 1, 'Host tail-follow without wheel intent keeps the normal clock cadence')
     assert.ok(![...timeouts.values()].some(item => item.ms === 180))
 
-    // Clock advances smoothly at decisecond precision
+    // Clock advances cleanly at 1s cadence
     now += 2300
+    activity.elapsedMs = 85000
     for (const item of [...intervals.values()]) item.fn()
-    assert.equal(clock.textContent, '1m 25.3s')
+    assert.equal(clock.textContent, '1m 25s')
+    now += 1000
+    for (const item of [...intervals.values()]) item.fn()
+    assert.equal(clock.textContent, '1m 25s', 'the local tick must not advance ahead of the Host display')
 
     // Captured wheel/scroll stops both the clock interval and observer-driven probes until quiet.
     const beforeScroll = probes
     doc.dispatchEvent(new Event('wheel'))
     assert.equal(intervals.size, 0)
+    assert.ok(clockObservers.every(o => !o.target), 'scrolling also suspends Host clock observation')
     assert.equal(getEventListeners(doc, 'wheel').length, 1)
     now += 1900
+    hostTime(87000)
     pet.sync(true)
     assert.equal(probes, beforeScroll)
-    assert.equal(clock.textContent, '1m 25.3s')
+    assert.equal(clock.textContent, '1m 25s')
     doc.dispatchEvent(new Event('scroll'))
     assert.equal([...timeouts.values()].filter(item => item.ms === 180).length, 1, 'scroll extends one debounce timer')
     for (const [id, item] of [...timeouts]) { if (item.ms === 180) { timeouts.delete(id); item.fn() } }
     assert.equal(probes, beforeScroll + 1)
-    assert.equal(clock.textContent, '1m 27.2s', 'quiet callback catches up immediately, without waiting for another tick')
-    assert.equal([...intervals.values()][0].ms, 100)
+    assert.equal(clock.textContent, '1m 27s', 'quiet callback catches up immediately, without waiting for another tick')
+    assert.equal([...intervals.values()][0].ms, 1000)
 
     // Clicking otter while working hops then returns to 'working'
     box.dispatchEvent(new Event('click'))
@@ -758,7 +805,7 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     for (const [id, item] of [...timeouts]) { if (item.ms === 720) { timeouts.delete(id); item.fn() } }
     assert.equal(box.dataset.tbPetMood, 'working')
 
-    // Window hidden pauses interval without losing elapsed start time; reduced motion uses 1000ms cadence
+    // Window hidden pauses interval without losing elapsed start time; reduced motion preserves 1000ms clock cadence
     doc.dispatchEvent(new Event('wheel'))
     win.__codexhostWindowHidden = true
     win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: true } }))
@@ -766,17 +813,29 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     assert.equal([...timeouts.values()].filter(item => item.ms === 180).length, 0)
     assert.equal(getEventListeners(doc, 'wheel').length, 0)
     assert.equal(getEventListeners(doc, 'scroll').length, 0)
+    assert.ok(clockObservers.every(o => !o.target), 'hidden windows release the Host clock observer')
     now += 4700
+    hostTime(91000)
     reducedMotion = true
     win.__codexhostWindowHidden = false
     win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: false } }))
     assert.equal(intervals.size, 1)
     assert.equal([...intervals.values()][0].ms, 1000)
     assert.equal(box.dataset.tbPetMood, 'working')
-    assert.equal(clock.textContent, '1m 31.9s')
+    assert.equal(clock.textContent, '1m 31s')
     assert.equal(getEventListeners(doc, 'wheel').length, 1)
 
     // Mid-task anchor migration to queue dock preserves elapsed timer
+    const replacementClock = makeNode('span')
+    replacementClock.textContent = '1m 31s'
+    activity.elapsedElement = replacementClock as unknown as Element
+    const oldObserver = clockObservers.find(o => o.target === hostClock)!
+    pet.sync(true)
+    assert.equal(oldObserver.target, undefined)
+    assert.equal(clockObservers.filter(o => o.target === replacementClock).length, 1)
+    hostClock.textContent = '99s'
+    oldObserver.callback()
+    assert.equal(clock.textContent, '1m 31s', 'a detached clock callback cannot overwrite the replacement')
     reducedMotion = false
     useDock = true
     doc.dispatchEvent(new Event('wheel'))
@@ -788,7 +847,8 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     const dockPill = dockBubble.children[0]
     assert.equal(dockBox.dataset.tbPetMood, 'working')
     assert.equal(dockBubble.hidden, false)
-    assert.equal(dockPill.children[1].textContent, '1m 31.9s')
+    assert.equal(dockPill.children[2].textContent, '1m 31s')
+    assert.equal(dockPill.children[1].children[1].textContent, '正在执行')
 
     // Task completes -> celebrate mood + LatticeLoader checkmark morph -> hides after hold timeout
     doc.dispatchEvent(new Event('wheel'))
@@ -803,14 +863,19 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     assert.equal(dockBox.dataset.tbPetMood, 'celebrate')
     assert.equal(dockBubble.hidden, false)
     assert.equal(dockBubble.dataset.tbBubbleState, 'done')
-    assert.equal(dockPill.children[1].textContent, '1m 34.9s')
+    assert.equal(dockPill.children[2].textContent, '1m 34s')
+    assert.equal(dockPill.children[1].children[1].textContent, '已结束')
     for (const [id, item] of [...timeouts]) { if (item.ms === 1800) { timeouts.delete(id); item.fn() } }
     assert.equal(dockBubble.hidden, true)
 
     // Switching sessions from running s1 to idle s2 hides immediately without celebrating
     activity = { active: true, sessionKey: 's1' }
     pet.sync(true)
+    assert.equal(dockPill.children[1].children[1].textContent, '正在执行')
     now += 4000
+    for (const item of [...intervals.values()]) item.fn()
+    assert.equal(dockPill.children[1].children[1].textContent, '正在执行')
+    assert.equal(dockPill.children[2].textContent, '4s', 'tasks without a Host clock retain the local fallback')
     activity = { active: false, sessionKey: 's2' }
     pet.sync(true)
     assert.equal(dockBubble.hidden, true)
@@ -823,6 +888,152 @@ test('otter pet sprouts bubbling thinking timer during task execution, preserves
     assert.equal(timeouts.size, 0)
     assert.equal(getEventListeners(doc, 'wheel').length, 0)
     assert.equal(getEventListeners(doc, 'scroll').length, 0)
+    assert.ok(clockObservers.every(o => !o.target), 'dispose detaches all Host clock observers')
+
+    // Keep both drawable surfaces small; scrolling must not introduce wide animated strips.
+    let otterDraws = 0, latticeDraws = 0
+    let fractionalMotion = false
+    let thoughtDots = 0
+    let rightPawY = 0, rightEyeX = 0, activityBars = 0
+    const frames = new Map<number, FrameRequestCallback>()
+    Object.assign(win, {
+      requestAnimationFrame(fn: FrameRequestCallback) { const id = ++tid; frames.set(id, fn); return id },
+      cancelAnimationFrame(id: number) { frames.delete(id) },
+    })
+    const canvasDoc = Object.assign(new EventTarget(), {
+      visibilityState: 'visible',
+      documentElement: { lang: 'en', hasAttribute: () => false },
+      defaultView: win,
+      querySelector: () => composer,
+      createElement(tag: string) {
+        const node = makeNode(tag) as FakeNode & { width?: number; height?: number; getContext?: (kind: string) => unknown }
+        if (tag === 'canvas') {
+          Object.assign(node, { animate() { assert.fail('do not restore the scrolling regression from wide animated strips') } })
+          node.getContext = (kind: string) => kind !== '2d' ? null : {
+            fillStyle: '', globalAlpha: 1,
+            setTransform() {},
+            clearRect() { if (node.className === 'tb-otter-lattice-canvas') { latticeDraws++; activityBars = 0 } else otterDraws++ },
+            fillRect(this: { fillStyle: string }, x: number, y: number, width: number, height: number) {
+              if (!Number.isInteger(x) || !Number.isInteger(y)) fractionalMotion = true
+              if (width === 1 && height === 1 && x === 56) thoughtDots++
+              if (node.className === 'tb-otter-lattice-canvas') {
+                activityBars++
+                assert.ok(x >= 0 && y >= 0 && x + width <= 26 && y + height <= 26)
+              } else {
+                assert.ok(x >= 0 && y >= 0 && x + width <= 68 && y + height <= 58, 'poses stay inside the existing canvas')
+                if (x === 34 && width === 6 && this.fillStyle === '#22609e') rightPawY = y
+                if (x > 30 && width === 4 && height === 4 && this.fillStyle === '#091524') rightEyeX = x
+              }
+            },
+          }
+        }
+        return node
+      },
+      createElementNS: (_ns: string, tag: string) => makeNode(tag),
+    }) as unknown as Document
+    activity = { active: true, sessionKey: 'c1', elapsedMs: 5000 }
+    const mountedAt = now
+    const canvasPet = createOtterPet(canvasDoc, '[data-composer-card]', target => {
+      const container = makeNode('div')
+      ;(target as unknown as FakeNode).append(container)
+      return { container: container as unknown as HTMLElement, dispose() { container.remove() } }
+    }, '[data-composer-card]', { detectActivity: () => activity })
+    canvasPet.sync(true)
+    assert.ok(otterDraws >= 1 && latticeDraws >= 1, 'canvas otter and lattice render initial frames')
+    assert.equal(activityBars, 5, 'preserve the original five animated bars')
+    assert.equal(composer.children.at(-1)!.children[3].children[0].children[1].children[1].textContent, 'Working')
+    assert.deepEqual([...intervals.values()].map(i => i.ms).sort((a, b) => a - b), [1000 / 60, 1000])
+    assert.equal(frames.size, 1, 'one display-synced callback drives both canvases')
+    assert.equal(getEventListeners(motion, 'change').length, 1)
+    const queriesBeforeFrames = mediaQueries
+    const beforeFrames = otterDraws
+    const pump = () => {
+      ;[...intervals.values()].find(item => item.ms === 1000 / 60)?.fn()
+      assert.ok(frames.size <= 1)
+      for (const [id, fn] of [...frames]) { frames.delete(id); fn(now) }
+    }
+    const advance = (ms: number) => {
+      for (let i = 0; i < Math.round(ms * 144 / 1000); i++) { now += 1000 / 144; pump() }
+    }
+    advance(1000)
+    assert.ok(otterDraws - beforeFrames >= 59 && otterDraws - beforeFrames <= 61, '144 Hz display produces about 60 paints per second')
+    assert.equal(fractionalMotion, true, 'animation offsets are not snapped to whole pixels')
+    assert.equal(mediaQueries, queriesBeforeFrames, 'animation frames do not create media queries')
+    now = mountedAt + 3850
+    pump()
+    assert.ok(thoughtDots > 0, 'working mood occasionally displays a small thought glint')
+    now = mountedAt + 4600
+    pump()
+    assert.ok(rightPawY <= 37, 'the thinking pause lifts a paw toward the chin')
+    now = mountedAt + 10700
+    pump()
+    assert.ok(rightEyeX > 38, 'the companion occasionally glances toward the user')
+    composer.dispatchEvent(new Event('compositionstart'))
+    const beforeComposition = otterDraws
+    advance(1000)
+    assert.ok(otterDraws - beforeComposition >= 29 && otterDraws - beforeComposition <= 31, 'IME retains continuous motion with a 30 fps budget')
+    composer.dispatchEvent(new Event('compositionend'))
+    advance(200)
+    const afterCommit = otterDraws
+    advance(1000)
+    assert.ok(otterDraws - afterCommit >= 59 && otterDraws - afterCommit <= 61, 'animation returns to 60 fps after commit settles')
+    const canvasBox = composer.children.at(-1)!
+    const petCanvas = canvasBox.children[1].children[0] as FakeNode & { width: number; height: number }
+    const dotCanvas = canvasBox.children[3].children[0].children[0].children[0] as FakeNode & { width: number; height: number }
+    canvasPet.sync(true)
+    for (const item of intervals.values()) item.fn()
+    assert.deepEqual([petCanvas.width, petCanvas.height, dotCanvas.width, dotCanvas.height], [68, 58, 26, 26])
+    assert.equal(petCanvas.style.width, undefined, 'CSS retains the host-specific display width')
+    canvasDoc.dispatchEvent(new Event('wheel'))
+    assert.deepEqual([...intervals.values()].map(i => i.ms), [1000 / 60], 'scrolling pauses clock writes')
+    const beforeScrollFrames = otterDraws
+    advance(100)
+    assert.ok(otterDraws > beforeScrollFrames, 'scrolling retains continuous animation')
+    composer.dispatchEvent(new Event('input'))
+    const beforeTyping = otterDraws
+    for (let i = 0; i < 144; i++) {
+      if (i % 8 === 0) composer.dispatchEvent(new Event('input'))
+      now += 1000 / 144; pump()
+    }
+    assert.ok(otterDraws - beforeTyping >= 29 && otterDraws - beforeTyping <= 31, 'ordinary typing also receives the input-first 30 fps budget')
+    advance(1300)
+    const beforeConsumedTyping = otterDraws
+    for (let i = 0; i < 144; i++) {
+      if (i % 8 === 0) {
+        const beforeEvent = otterDraws
+        // The editor consumes the event at its target; only ancestor capture listeners receive it.
+        composer.capturedInput.dispatchEvent(new Event('input', { bubbles: true }))
+        assert.equal(otterDraws, beforeEvent, 'input processing does not synchronously repaint the pet')
+      }
+      now += 1000 / 144; pump()
+    }
+    assert.ok(otterDraws - beforeConsumedTyping >= 29 && otterDraws - beforeConsumedTyping <= 31, 'input consumed by Lexical still activates the busy budget')
+    reducedMotion = true
+    motion.dispatchEvent(new Event('change'))
+    assert.equal(frames.size, 0, 'system reduced motion stops the frame loop immediately')
+    reducedMotion = false
+    motion.dispatchEvent(new Event('change'))
+    assert.equal(frames.size, 1)
+    win.__codexhostWindowHidden = true
+    win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: true } }))
+    assert.equal(intervals.size, 0, 'hidden window pauses all canvas and clock timers')
+    assert.equal(frames.size, 0)
+    win.__codexhostWindowHidden = false
+    win.dispatchEvent(new CustomEvent('codexhost:window-hidden-change', { detail: { hidden: false } }))
+    assert.deepEqual([...intervals.values()].map(i => i.ms).sort((a, b) => a - b), [1000 / 60, 1000])
+    assert.equal(frames.size, 1)
+    activity = { active: false, sessionKey: 'c1' }
+    canvasPet.sync(true)
+    assert.equal(dotCanvas.width, 26)
+    canvasPet.dispose()
+    assert.equal(frames.size, 0)
+    assert.equal(getEventListeners(motion, 'change').length, 0)
+    assert.equal(getEventListeners(composer, 'compositionstart').length, 0)
+    assert.equal(getEventListeners(composer, 'compositionend').length, 0)
+    assert.equal(getEventListeners(composer.capturedInput, 'input').length, 0)
+    assert.equal(getEventListeners(composer.capturedInput, 'compositionstart').length, 0)
+    assert.equal(intervals.size, 0)
+    assert.equal(timeouts.size, 0)
   } finally {
     Date.now = realNow
   }
