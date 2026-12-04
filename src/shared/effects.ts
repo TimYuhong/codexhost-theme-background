@@ -1,19 +1,20 @@
 import { randomSeed, scheduledConfig } from './config.ts'
 import type { ThemeConfig } from './config.ts'
 import { createFontLoader } from './font-loader.ts'
+import type { AssetFontLoader } from './font-loader.ts'
 import type { MediaStore } from './media-db.ts'
 import type { RotationAction } from './rotation.ts'
 import { equal } from './sync.ts'
 import { isDocumentHidden } from './visibility.ts'
 import type { Notice, openNotices } from './sync.ts'
 
-export function createEffects(doc: Document, signal: AbortSignal, media: MediaStore, notices: Pick<ReturnType<typeof openNotices>, 'send'>, refresh: () => void) {
+export function createEffects(doc: Document, signal: AbortSignal, media: MediaStore, notices: Pick<ReturnType<typeof openNotices>, 'send'>, refresh: () => void, loadAsset?: AssetFontLoader) {
   const win = doc.defaultView!
   const system = win.matchMedia('(prefers-color-scheme: dark)')
   let base: ThemeConfig | undefined, config: ThemeConfig | undefined, current: string | null = null
   let active = !signal.aborted, started = false, generation = 0, request = 0
   let temporarySeed: { original: number; kind: string; seed: number } | undefined
-  const font = createFontLoader(doc, signal, id => media.get(id), refresh)
+  const font = createFontLoader(doc, signal, id => media.get(id), refresh, 'ThemeBackgroundLocal', loadAsset)
   const rotation = () => config?.source.kind === 'rotation' ? config.rotation : undefined
   async function rotate(action: RotationAction) {
     const pool = rotation()

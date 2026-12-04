@@ -8,8 +8,9 @@ export const SHADERS = ['aurora', 'nebula', 'noise', 'starfield'] as const
 export const PATTERNS = ['dots', 'waves', 'poly', 'rain', 'contour', 'meta'] as const
 export const VIDEO_MIMES = ['video/mp4', 'video/webm'] as const
 export const FONT_MIMES = ['font/woff2', 'font/woff', 'font/ttf', 'font/otf'] as const
-export const FONT_PRESETS = ['system', 'modern', 'clean', 'editorial', 'literary', 'calligraphy', 'tech'] as const
-export const BUILTIN_BACKDROPS = ['default', 'forest', 'minimal', 'glass'] as const
+export const BUNDLED_FONT_PRESETS = ['wenkai', 'maple-regular', 'maple-medium', 'maple-italic', 'maple-bold'] as const
+export const FONT_PRESETS = ['system', 'modern', 'editorial', ...BUNDLED_FONT_PRESETS] as const
+export const BUILTIN_BACKDROPS = ['default'] as const
 export const ROTATION_MODES = ['shuffle', 'order'] as const
 export const ROTATION_INTERVALS = ['reload', 'hourly', 'daily', 'weekly'] as const
 export const MAX_ROTATION_ITEMS = 30, MAX_PROFILES = 20, MAX_PROFILE_NAME = 64
@@ -17,9 +18,13 @@ export const MAX_SETTINGS = 1024 * 1024
 
 export type Layout = typeof LAYOUTS[number]
 export type Surface = typeof SURFACES[number]
+export type BundledFontPreset = typeof BUNDLED_FONT_PRESETS[number]
 export type FontPreset = typeof FONT_PRESETS[number]
 export type BuiltinBackdrop = typeof BUILTIN_BACKDROPS[number]
 export const PRESET_ASSET_PATH = (id: BuiltinBackdrop) => `assets/presets/${id}.webp`
+export const BUNDLED_FONT_PATH = (id: BundledFontPreset) => `assets/fonts/${id}.woff2`
+export const isBundledFontPreset = (preset?: string): preset is BundledFontPreset =>
+  !!preset && (BUNDLED_FONT_PRESETS as readonly string[]).includes(preset)
 export type Placement = { mode: Layout; zoom: number; panX: number; panY: number }
 export type Stroke = { width: number; color: typeof STROKE_COLORS[number]; customColor: string }
 export type Source =
@@ -105,7 +110,7 @@ export function readSource(raw: unknown): Source {
   const scale = bounded(raw.scale, 0.5, 2, 1)
   switch (raw.kind) {
     case 'preset': {
-      const legacy = raw.id === 'moonlit' ? 'default' : raw.id
+      const legacy = raw.id === 'moonlit' || raw.id === 'forest' || raw.id === 'minimal' || raw.id === 'glass' ? 'default' : raw.id
       const id = BUILTIN_BACKDROPS.find(value => value === legacy)
       return id ? { kind: 'preset', id } : { kind: 'none' }
     }
@@ -152,21 +157,28 @@ export function readAppearance(raw: unknown, legacy = false): Appearance {
     opacity: Math.round(bounded(a.opacity, 0, 100, NATIVE_DEFAULT.opacity)), blur: Math.round(bounded(a.blur, 0, 60, 0)),
   }
 }
+const LEGACY_FONT_PRESETS: Record<string, Exclude<FontPreset, 'system'>> = {
+  clean: 'modern',
+  literary: 'wenkai',
+  calligraphy: 'editorial',
+  tech: 'maple-regular',
+}
 function readFont(raw: unknown): ThemeFont {
   const font = fields(raw), mediaId = uuid(font.mediaId), mime = FONT_MIMES.find(value => value === font.mime)
-  const preset = FONT_PRESETS.find(value => value === font.preset)
+  const mapped = typeof font.preset === 'string' ? (LEGACY_FONT_PRESETS[font.preset] ?? font.preset) : undefined
+  const preset = FONT_PRESETS.find(value => value === mapped)
   const base: ThemeFont = mediaId && mime ? { enabled: font.enabled === true, mediaId, mime } : { ...NATIVE_DEFAULT.font }
   return preset && preset !== 'system' ? { ...base, preset } : base
 }
 function validFont(raw: unknown) {
   if (!record(raw) || typeof raw.enabled !== 'boolean') return false
-  if (raw.preset !== undefined && !FONT_PRESETS.includes(raw.preset as FontPreset)) return false
+  if (raw.preset !== undefined && !FONT_PRESETS.includes(raw.preset as FontPreset) && !(typeof raw.preset === 'string' && raw.preset in LEGACY_FONT_PRESETS)) return false
   if (raw.mediaId == null && raw.mime == null) return !raw.enabled
   return !!readFont(raw).mediaId
 }
 function validSource(raw: unknown, source: Source, poolId: string) {
   if (!record(raw) || raw.kind !== source.kind) return false
-  if (source.kind === 'preset') return raw.id === source.id || (raw.id === 'moonlit' && source.id === 'default')
+  if (source.kind === 'preset') return raw.id === source.id || (source.id === 'default' && (raw.id === 'moonlit' || raw.id === 'forest' || raw.id === 'minimal' || raw.id === 'glass'))
   if (source.kind === 'rotation') return source.poolId === poolId
   if ('seed' in source) return Object.entries(source).every(([key, value]) => raw[key] === value)
   return true

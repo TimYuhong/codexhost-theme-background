@@ -1,7 +1,7 @@
-import { FONT_PRESETS, MAX_ROTATION_ITEMS, NATIVE_DEFAULT, VIDEO_MIMES } from '../shared/config.ts'
+import { FONT_PRESETS, isBundledFontPreset, MAX_ROTATION_ITEMS, NATIVE_DEFAULT, VIDEO_MIMES } from '../shared/config.ts'
 import type { FontPreset, ThemeConfig } from '../shared/config.ts'
 import { createFontLoader, validateFont } from '../shared/font-loader.ts'
-import type { FontState } from '../shared/font-loader.ts'
+import type { AssetFontLoader, FontState } from '../shared/font-loader.ts'
 import { IMAGE_MIMES, validateImage, validateVideo, withMime } from '../shared/media-db.ts'
 import type { MediaRecord, MediaStore, MediaSummary } from '../shared/media-db.ts'
 import { FONT_STACKS } from '../shared/palette.ts'
@@ -13,11 +13,12 @@ import type { Ui } from './ui.ts'
 const FONT_KEYS: Record<FontPreset, Key> = {
   system: 'fontSystem',
   modern: 'fontModern',
-  clean: 'fontClean',
   editorial: 'fontEditorial',
-  literary: 'fontLiterary',
-  calligraphy: 'fontCalligraphy',
-  tech: 'fontTech',
+  wenkai: 'fontWenkai',
+  'maple-regular': 'fontMapleRegular',
+  'maple-medium': 'fontMapleMedium',
+  'maple-italic': 'fontMapleItalic',
+  'maple-bold': 'fontMapleBold',
 }
 
 const KINDS = ['image', 'video', 'font'] as const
@@ -31,7 +32,8 @@ const size = (n: number) => n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MiB`
 
 export function mediaPage(ui: Ui, fontPanel: HTMLElement, bgPanel: HTMLElement, signal: AbortSignal, store: MediaStore,
   config: () => ThemeConfig, edit: (patch: Partial<ThemeConfig>) => void, commit: () => Promise<boolean>, locked: () => boolean,
-  changed: (id: string, op: 'put' | 'delete') => void, repaint: () => void, toast: (key: Key) => void) {
+  changed: (id: string, op: 'put' | 'delete') => void, repaint: () => void, toast: (key: Key) => void,
+  loadAsset?: AssetFontLoader) {
   const { make, on, text, button, check, card } = ui
   const details = make('details', bgPanel, 'tb-card tb-library')
   text(make('summary', details), 'localMedia')
@@ -57,7 +59,7 @@ export function mediaPage(ui: Ui, fontPanel: HTMLElement, bgPanel: HTMLElement, 
     const title = text(make('strong', btn), FONT_KEYS[preset])
     const sampleMark = make('small', btn)
     sampleMark.textContent = 'Aa 山川'
-    if (preset !== 'system') {
+    if (preset !== 'system' && !isBundledFontPreset(preset)) {
       title.style.fontFamily = FONT_STACKS[preset]
       sampleMark.style.fontFamily = FONT_STACKS[preset]
     }
@@ -101,7 +103,7 @@ export function mediaPage(ui: Ui, fontPanel: HTMLElement, bgPanel: HTMLElement, 
   let busy = false, loaded = false, ticket = 0, rows: MediaSummary[] = [], listKey = '', fontState: FontState = 'idle'
   let pending: { kind: Kind | 'pool'; intent: 'use' | 'pool' | 'link'; ref?: Ref } | undefined
   const family = ui.prefix.replaceAll('-', '')
-  const font = createFontLoader(ui.doc, signal, id => store.get(id), state => { fontState = state; drawFont(config()) }, family)
+  const font = createFontLoader(ui.doc, signal, id => store.get(id), state => { fontState = state; drawFont(config()) }, family, loadAsset)
   const uploadButtons: HTMLButtonElement[] = []
   upload(fonts, 'font', 'fontUpload', 'fontRules')
   function upload(parent: HTMLElement, kind: Kind | 'pool', title: Key, hint: Key) {
@@ -210,8 +212,9 @@ export function mediaPage(ui: Ui, fontPanel: HTMLElement, bgPanel: HTMLElement, 
     for (const item of fontPresetButtons) {
       item.btn.setAttribute('aria-pressed', String(!useFont && item.preset === activePreset))
     }
+    const bundled = !useFont && isBundledFontPreset(preset)
     fontStatus.textContent = !useFont && preset
-      ? `${ui.t(FONT_KEYS[preset])} · ${ui.t('fontPresetReady')}`
+      ? `${ui.t(FONT_KEYS[preset])} · ${ui.t(bundled ? (fontState === 'loading' ? 'fontLoading' : fontState === 'error' ? 'fontError' : 'fontPresetReady') : 'fontPresetReady')}`
       : [row?.name, ui.t(absent ? 'missing' : status[fontState])].filter(Boolean).join(' · ')
     enabled.checked = useFont
     enabled.disabled = !mediaId || busy
@@ -220,7 +223,7 @@ export function mediaPage(ui: Ui, fontPanel: HTMLElement, bgPanel: HTMLElement, 
     unlink.disabled = !mediaId || busy
     sample.style.fontFamily = fontState === 'ready'
       ? `${family}, system-ui, sans-serif`
-      : (!useFont && preset ? FONT_STACKS[preset] : '')
+      : (!useFont && preset && !bundled ? FONT_STACKS[preset] : '')
   }
   function rowButton(parent: HTMLElement, ref: Ref, key: Key, run: () => void, disabled = false) {
     const node = button(parent, key, run)

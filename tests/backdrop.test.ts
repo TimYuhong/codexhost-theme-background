@@ -318,6 +318,23 @@ test('font load generations use ArrayBuffer (CSP-safe) and never register a late
   finish[0](); await flush(); assert.equal(registered.size, 0)
   finish[1](); await flush(); assert.equal(registered.size, 1)
   assert.equal(states.at(-1), 'ready')
+  // Bundled WOFF2 presets also load via ArrayBuffer (supporting data: URLs for Desktop IPC) and yield to local fonts.
+  const woff2DataUrl = `data:font/woff2;base64,${Buffer.from('wOF2test').toString('base64')}`
+  const assetPaths: string[] = []
+  const bundled = createFontLoader(doc, abort.signal, async () => undefined, state => states.push(state), 'ThemeBackgroundLocal', async path => {
+    assetPaths.push(path)
+    return path === 'assets/fonts/maple-medium.woff2' ? woff2DataUrl : undefined
+  })
+  bundled.update({ enabled: false, mediaId: null, mime: null, preset: 'maple-medium' })
+  await flush(); await flush()
+  assert.deepEqual(assetPaths, ['assets/fonts/maple-medium.woff2'])
+  assert.ok(sources.at(-1) instanceof ArrayBuffer)
+  finish.at(-1)!(); await flush()
+  assert.equal(states.at(-1), 'ready')
+  bundled.update({ enabled: false, mediaId: null, mime: null, preset: 'wenkai' })
+  await flush(); await flush()
+  assert.equal(states.at(-1), 'error', 'missing bundled WOFF2 reports error cleanly')
+  bundled.dispose()
   abort.abort(); loader.dispose()
   assert.equal(registered.size, 0)
 })
@@ -461,25 +478,29 @@ test('a GL context loss replaces the sampled frame once and retires the old canv
 test('built-in preset wallpapers resolve via loadAsset, ignore stale generations, and report unavailable when missing', async context => {
   let resolveOld!: (url: string | undefined) => void
   const old = new Promise<string | undefined>(resolve => { resolveOld = resolve })
+  let calls = 0
   const requested: string[] = []
   const b = browser(context)
   const layer = b.start(undefined, true, path => {
     requested.push(path)
-    if (path === 'assets/presets/default.webp') return old
-    if (path === 'assets/presets/glass.webp') return Promise.resolve('data:image/webp;base64,UklGRg==')
+    calls++
+    if (calls === 1) return old
+    if (calls === 2) return Promise.resolve('data:image/webp;base64,UklGRg==')
     return Promise.resolve(undefined)
   })
   layer.update({ ...DEFAULT, source: { kind: 'preset', id: 'default' } })
-  layer.update({ ...DEFAULT, source: { kind: 'preset', id: 'glass' } })
+  layer.update({ ...DEFAULT, source: { kind: 'none' } })
+  layer.update({ ...DEFAULT, source: { kind: 'preset', id: 'default' } })
   await flush()
-  assert.deepEqual(requested, ['assets/presets/default.webp', 'assets/presets/glass.webp'])
+  assert.deepEqual(requested, ['assets/presets/default.webp', 'assets/presets/default.webp'])
   assert.deepEqual(b.states.at(-1), { state: 'ready', frameDark: true })
   assert.equal(b.images.length, 1)
   assert.equal(b.images[0].src, 'data:image/webp;base64,UklGRg==')
   resolveOld('data:image/webp;base64,STALE')
   await flush()
   assert.equal(b.images.length, 1)
-  layer.update({ ...DEFAULT, source: { kind: 'preset', id: 'forest' } })
+  layer.update({ ...DEFAULT, source: { kind: 'none' } })
+  layer.update({ ...DEFAULT, source: { kind: 'preset', id: 'default' } })
   await flush()
   assert.deepEqual(b.states.at(-1), { state: 'unavailable', reason: 'image' })
   // Default static HD WebP preset renders directly via native <img> with zero raster canvas allocation

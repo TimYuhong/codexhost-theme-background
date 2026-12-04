@@ -1,4 +1,4 @@
-import { clamp, exportConfig, FONT_PRESETS, HEX, importConfig, LAYOUTS, MAX_PROFILE_NAME, MAX_PROFILES, MAX_SETTINGS, NATIVE_DEFAULT, PATTERNS, PRESET_ASSET_PATH, profileOverrides, profileSnapshot, publicImageUrl, randomSeed, readAppearance, readSource, SCHEMES, SHADERS, SURFACES, VIDEO_MIMES } from '../shared/config.ts'
+import { clamp, exportConfig, FONT_PRESETS, HEX, importConfig, isBundledFontPreset, LAYOUTS, MAX_PROFILE_NAME, MAX_PROFILES, MAX_SETTINGS, NATIVE_DEFAULT, PATTERNS, PRESET_ASSET_PATH, profileOverrides, profileSnapshot, publicImageUrl, randomSeed, readAppearance, readSource, SCHEMES, SHADERS, SURFACES, VIDEO_MIMES } from '../shared/config.ts'
 import type { Appearance, BuiltinBackdrop, FontPreset, Layout, Placement, Profile, Source, ThemeConfig, ThemeFont } from '../shared/config.ts'
 import { validateFont } from '../shared/font-loader.ts'
 import { IMAGE_MIMES, validateImage, validateVideo, withMime } from '../shared/media-db.ts'
@@ -26,11 +26,12 @@ export type BuiltinTheme = {
 const FONT_LABELS: Record<FontPreset, Key> = {
   system: 'fontSystem',
   modern: 'fontModern',
-  clean: 'fontClean',
   editorial: 'fontEditorial',
-  literary: 'fontLiterary',
-  calligraphy: 'fontCalligraphy',
-  tech: 'fontTech',
+  wenkai: 'fontWenkai',
+  'maple-regular': 'fontMapleRegular',
+  'maple-medium': 'fontMapleMedium',
+  'maple-italic': 'fontMapleItalic',
+  'maple-bold': 'fontMapleBold',
 }
 
 const EDITOR_SWATCHES = ['#e594b8', '#6888d8', '#3da58a', '#e5a952', '#e07a6b', '#b5567c', '#8b73dc', '#4b9cd3', '#c87e42', '#709c5a'] as const
@@ -76,28 +77,10 @@ const formatBytes = (n: number) => n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1
 
 export const builtIn: readonly BuiltinTheme[] = [
   {
-    name: 'default', description: 'defaultDesc', accent: '#e594b8', schemeOverride: 'dark',
-    opacities: { bg: 25, sidebar: 40, card: 50, input: 85, settings: 90 },
-    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 0 },
-    opacity: 100, font: 'modern',
-  },
-  {
-    name: 'forest', description: 'forestDesc', accent: '#e5a952', schemeOverride: 'dark',
-    opacities: { bg: 25, sidebar: 45, card: 70, input: 85, settings: 90 },
-    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 0 },
-    opacity: 100, font: 'modern',
-  },
-  {
-    name: 'minimal', description: 'minimalDesc', accent: '#a85d26', schemeOverride: 'light',
-    opacities: { bg: 35, sidebar: 50, card: 75, input: 85, settings: 90 },
-    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 0 },
-    opacity: 100, font: 'editorial',
-  },
-  {
-    name: 'glass', description: 'glassDesc', accent: '#9e4260', schemeOverride: 'light',
-    opacities: { bg: 30, sidebar: 45, card: 70, input: 80, settings: 90 },
-    blurs: { bg: 0, sidebar: 0, card: 0, input: 0, settings: 0 },
-    opacity: 100, font: 'clean',
+    name: 'default', description: 'defaultDesc', accent: '#217f14', schemeOverride: 'light',
+    opacities: { bg: 35, sidebar: 25, card: 75, input: 50, settings: 90 },
+    blurs: { bg: 0, sidebar: 0, card: 5, input: 0, settings: 0 },
+    opacity: 100, font: 'maple-medium',
   },
 ] as const
 
@@ -187,7 +170,7 @@ function fontLabelKey(font?: ThemeFont): Key {
 
 function previewBaseColor(source: Source | undefined, scheme: Appearance['schemeOverride']): string {
   if (source?.kind === 'preset') {
-    const map: Record<BuiltinBackdrop, string> = { default: '#18294a', forest: '#1f3c2d', minimal: '#7c8d9c', glass: '#b8cbed' }
+    const map: Record<BuiltinBackdrop, string> = { default: '#d7deda' }
     return map[source.id]
   }
   return scheme === 'light' ? '#dce3ee' : '#1b2029'
@@ -263,7 +246,7 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
     const meta = make('div', tile, 'tb-preset-tags')
     text(make('span', meta, 'tb-preset-tag'), 'preset')
     const fontChip = text(make('span', meta, 'tb-preset-tag tb-preset-font'), FONT_LABELS[preset.font])
-    fontChip.style.fontFamily = FONT_STACKS[preset.font]
+    if (!isBundledFontPreset(preset.font)) fontChip.style.fontFamily = FONT_STACKS[preset.font]
     text(make('small', tile, 'tb-preset-desc'), preset.description)
     const use = button(tile, 'apply', async () => {
       edit(presetPatch(preset, current().font))
@@ -1084,7 +1067,7 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
         const btn = make('button', fontGrid, 'tb-font-chip')
         btn.type = 'button'
         const strong = text(make('strong', btn), FONT_LABELS[preset])
-        if (preset !== 'system') strong.style.fontFamily = FONT_STACKS[preset]
+        if (preset !== 'system' && !isBundledFontPreset(preset)) strong.style.fontFamily = FONT_STACKS[preset]
         btn.addEventListener('click', () => {
           draft.font = preset === 'system'
             ? { enabled: false, mediaId: draft.font.mediaId, mime: draft.font.mime }
@@ -1225,7 +1208,7 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
         previewBadge.dataset.tbScheme = visualScheme
         previewTitle.textContent = nameInput.value.trim() || ui.t('profileNamePlaceholder')
         const activeFont: FontPreset = draft.font.enabled ? 'system' : (draft.font.preset ?? 'system')
-        previewTitle.style.fontFamily = activeFont === 'system' ? '' : FONT_STACKS[activeFont]
+        previewTitle.style.fontFamily = activeFont === 'system' || isBundledFontPreset(activeFont) ? '' : FONT_STACKS[activeFont]
         previewChipText.textContent = `${ui.t('sidebar')} ${draft.appearance.opacities.sidebar}% · ${ui.t('card')} ${draft.appearance.opacities.card}%`
 
         const place = draft.source.kind === 'local-video' ? draft.videoPlacement : draft.placement
@@ -1403,7 +1386,7 @@ export function profilesPage(ui: Ui, panel: HTMLElement, signal: AbortSignal, cu
           text(make('span', meta, 'tb-preset-tag'), sourceLabelKey(source))
           const fKey = fontLabelKey(font)
           const fontChip = text(make('span', meta, 'tb-preset-tag tb-preset-font'), fKey)
-          if (!font.enabled && font.preset) fontChip.style.fontFamily = FONT_STACKS[font.preset]
+          if (!font.enabled && font.preset && !isBundledFontPreset(font.preset)) fontChip.style.fontFamily = FONT_STACKS[font.preset]
 
           const op = profile.appearance.opacities
           const summary = make('small', tile, 'tb-preset-desc')

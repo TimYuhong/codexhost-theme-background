@@ -69,14 +69,16 @@ function activate(api: DesktopApi): Dispose {
     api.dom.mount(container, host, 'append')
     return { container, dispose() { container.remove() } }
   }, DESKTOP_COMPOSER_ROOT, { detectActivity: detectDesktopActivity })
-  let cachedAsset: { path: string; promise: Promise<string | undefined> } | undefined
+  const assetCache = new Map<string, Promise<string | undefined>>()
   const loadAsset = (path: string) => {
-    if (cachedAsset?.path === path) return cachedAsset.promise
-    const promise = api.assets.readDataUrl(path).then(result => result.dataUrl).catch(() => {
-      if (cachedAsset?.path === path) cachedAsset = undefined
-      return undefined
-    })
-    cachedAsset = { path, promise }
+    let promise = assetCache.get(path)
+    if (!promise) {
+      promise = api.assets.readDataUrl(path).then(result => result.dataUrl).catch(() => {
+        assetCache.delete(path)
+        return undefined
+      })
+      assetCache.set(path, promise)
+    }
     return promise
   }
   let active = true, queued = false, ready = false, retryMedia = false, seen = false
@@ -256,7 +258,7 @@ function activate(api: DesktopApi): Dispose {
     const source = config?.source
     if (notice.type === 'media-changed' && (source?.kind === 'local-image' || source?.kind === 'local-video') && source.id === notice.id) backdrop?.retry()
   })
-  const effects = createEffects(doc, api.signal, media, notices, refresh)
+  const effects = createEffects(doc, api.signal, media, notices, refresh, loadAsset)
   const reader = readSettings(api.storage, (result, independent) => {
     const changed = seen && !equal(snapshot, result)
     if (seen && !changed) return
@@ -287,7 +289,7 @@ function activate(api: DesktopApi): Dispose {
     pet.dispose()
     backdrop?.dispose()
     layer?.remove()
-    cachedAsset = undefined
+    assetCache.clear()
     media.close()
     applySettingsSheet(undefined)
     try {

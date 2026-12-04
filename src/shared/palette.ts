@@ -1,14 +1,17 @@
 import type { Scheme } from '../host-api.ts'
-import { clamp, FONT_PRESETS, SURFACES } from './config.ts'
+import { clamp, FONT_PRESETS, isBundledFontPreset, SURFACES } from './config.ts'
 import type { Appearance, FontPreset, Surface } from './config.ts'
+
+const BUNDLED_FALLBACK = '"ThemeBackgroundLocal", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif'
 
 export const FONT_STACKS: Record<Exclude<FontPreset, 'system'>, string> = {
   modern: '"Segoe UI Variable Text", "Segoe UI Variable", "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif',
-  clean: '"DengXian", "PingFang SC", "Hiragino Sans GB", "Segoe UI Variable", "Microsoft YaHei UI", system-ui, sans-serif',
   editorial: '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif',
-  literary: '"KaiTi", "STKaiti", "Kaiti SC", "Noto Serif SC", Georgia, serif',
-  calligraphy: '"FangSong", "STFangsong", "Songti SC", "Noto Serif SC", Georgia, serif',
-  tech: '"Bahnschrift", "DIN Alternate", "Segoe UI Variable", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif',
+  wenkai: BUNDLED_FALLBACK,
+  'maple-regular': BUNDLED_FALLBACK,
+  'maple-medium': BUNDLED_FALLBACK,
+  'maple-italic': BUNDLED_FALLBACK,
+  'maple-bold': BUNDLED_FALLBACK,
 }
 
 const bases = {
@@ -133,7 +136,7 @@ export function appearanceMarks(config: Appearance | undefined, hostScheme: Sche
   if (config.accent !== null) names.push(...colorMarks(paletteFor(config.accent, scheme)), 'tone')
   if (backdrop) names.push('backdrop')
   if (font) names.push('font')
-  else if (fontPreset && fontPreset !== 'system') names.push('font', `font-${fontPreset}`)
+  else if (fontPreset && fontPreset !== 'system' && !isBundledFontPreset(fontPreset)) names.push('font', `font-${fontPreset}`)
   for (const part of SURFACES) {
     const opacity = config.opacities[part], blur = config.blurs[part], stroke = config.strokes[part]
     if (backdrop) {

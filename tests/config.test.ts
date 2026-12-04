@@ -29,6 +29,9 @@ test('fresh defaults are independent, v1 reads migrate, and future versions rema
   const existing = { bg: 75, sidebar: 90, card: 100, input: 100, settings: 95 }
   assert.deepEqual(read({ schemaVersion: 2, opacities: existing }).opacities, existing)
   assert.deepEqual(read({ ...NATIVE_DEFAULT, source: { kind: 'preset', id: 'moonlit' } }).source, { kind: 'preset', id: 'default' })
+  assert.deepEqual(read({ ...NATIVE_DEFAULT, source: { kind: 'preset', id: 'forest' } }).source, { kind: 'preset', id: 'default' })
+  assert.deepEqual(read({ ...NATIVE_DEFAULT, font: { enabled: false, mediaId: null, mime: null, preset: 'literary' } }).font.preset, 'wenkai')
+  assert.deepEqual(read({ ...NATIVE_DEFAULT, font: { enabled: false, mediaId: null, mime: null, preset: 'clean' } }).font.preset, 'modern')
   assert.equal(v1.schemaVersion, 1)
   assert.equal(read(v1).respectReducedTransparency, false)
   for (const raw of [null, [], false, '']) assert.deepEqual(normalizeConfig(raw), { state: 'read-only', reason: 'format' })

@@ -178,7 +178,7 @@ html body[data-cx-ext-theme-background-palette] [data-cx-region="sidebar"] :is(b
 html body[data-cx-ext-theme-background-palette] [data-cx-region="sidebar"] button:not([data-cx-ext-theme-background-brand-btn]):is([aria-current="page"], [aria-selected="true"], [data-active="true"], [aria-pressed="true"], :hover) svg:not([role="tree"] *, [data-row-key] *, [role="treeitem"] *) {
   color: var(--tb-accent);
 }
-html body[data-cx-ext-theme-background-palette] [data-cx-region="sidebar"] :is([data-row-key^="workspace:"], [role="treeitem"]):is([aria-current="page"], [aria-selected="true"], [data-active="true"], [aria-pressed="true"], :hover) svg:not([data-row-key^="session:"] *) {
+html body[data-cx-ext-theme-background-palette] [data-cx-region="sidebar"] :is([data-row-key^="workspace:"], [role="treeitem"]):is([aria-current="page"], [aria-selected="true"], [data-active="true"], [aria-pressed="true"], :hover) svg:not([data-row-key^="session:"] *, [data-group-room-id] *) {
   color: var(--tb-accent);
 }
 html body[data-cx-ext-theme-background-palette] [data-cx-region="sidebar"] button:is([aria-current="page"], [aria-selected="true"], [data-active="true"], [aria-pressed="true"]) svg:not([data-codexhost-mark], [data-codexhost-wordmark]) {
@@ -187,7 +187,10 @@ html body[data-cx-ext-theme-background-palette] [data-cx-region="sidebar"] butto
 html body[data-cx-ext-theme-background-palette] [data-cx-region="topbar"] button:not(:disabled):is([aria-current="page"], [aria-selected="true"], [data-active="true"], [aria-pressed="true"], :hover) svg {
   color: var(--tb-accent);
 }
-html body:is([data-cx-ext-theme-background-tone], [data-cx-ext-theme-background-backdrop]) :is(section[data-turn-changes], [data-lulu-changes], .lulu-running-changes, [data-chat-flow] [data-diff]) {
+html body[data-cx-ext-theme-background-palette] [data-group-chat-page] > header[data-window-drag] button:not(:disabled, [data-group-member-pill] *):is(:hover, [aria-expanded="true"]) svg {
+  color: var(--tb-accent);
+}
+html body:is([data-cx-ext-theme-background-tone], [data-cx-ext-theme-background-backdrop]) :is(section[data-turn-changes], [data-lulu-changes], .lulu-running-changes, [data-chat-flow] [data-diff], [data-group-chat-page] [data-diff]) {
   --dsw-alias-file-diff-added-marker: light-dark(#15653b, #8de6a8);
   --dsw-alias-file-diff-deleted-marker: light-dark(#a42834, #ff9ea5);
   --dsw-alias-state-success-primary: var(--dsw-alias-file-diff-added-marker);
@@ -274,10 +277,15 @@ html body[data-cx-ext-theme-background-palette] [data-lulu-changes] .lulu-button
 html body[data-cx-ext-theme-background-palette] [data-lulu-changes] :is(.lulu-filter, .lulu-versions select):focus-visible {
   border-color: color-mix(in srgb, var(--tb-accent) 52%, var(--tb-border));
 }
-html body[data-cx-ext-theme-background-palette] [data-composer-card]:focus-within {
+html body[data-cx-ext-theme-background-palette] [data-composer-card]:focus-within,
+html body[data-cx-ext-theme-background-palette] [data-cx-ext-theme-background-group-composer-card]:focus-within {
   --dsw-elevation-stroke-color: color-mix(in srgb, var(--tb-accent) 52%, var(--tb-border));
 }
-html body[data-cx-ext-theme-background-palette] [data-composer-toolbar] button:not(:disabled, [class$="_primary"], [class*="_primary "]):is(:hover, [aria-expanded="true"], [aria-pressed="true"]) {
+html body[data-cx-ext-theme-background-palette] [data-cx-ext-theme-background-group-send-btn] {
+  color: var(--tb-on-accent);
+}
+html body[data-cx-ext-theme-background-palette] [data-composer-toolbar] button:not(:disabled, [class$="_primary"], [class*="_primary "]):is(:hover, [aria-expanded="true"], [aria-pressed="true"]),
+html body[data-cx-ext-theme-background-palette] [data-cx-ext-theme-background-group-composer-card] button:not(:disabled, [data-cx-ext-theme-background-group-send-btn]):is(:hover, [aria-expanded="true"]) {
   color: var(--tb-accent);
   background: color-mix(in srgb, var(--tb-accent) 14%, var(--tb-hover));
 }
@@ -374,11 +382,21 @@ html body[data-cx-ext-theme-background-s-bg] [data-cx-region="app"] > div:not([d
 html body[data-cx-ext-theme-background-s-bg] [data-cx-ext-theme-background-conversation-shell],
 html body[data-cx-ext-theme-background-s-bg] [data-conversation-content][data-conversation-region="chat"],
 html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"],
-html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"] [data-cx-region="topbar"]:not([data-shell-overlay] *) {
+html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"] [data-cx-region="topbar"]:not([data-shell-overlay] *),
+html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page],
+html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page] > header[data-window-drag],
+html body[data-cx-ext-theme-background-s-bg] [data-cx-ext-theme-background-group-composer-dock],
+html body[data-cx-ext-theme-background-s-bg] [data-return-to-group] {
   background: transparent;
 }
+html body[data-cx-ext-theme-background-s-bg] :is([data-group-chat-page] > header[data-window-drag], [data-return-to-group]) {
+  --dsh-group-avatar-ring: transparent;
+}
+html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page] > [role="region"] {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, color-mix(in srgb, var(--tb-canvas) var(--tb-p-bg), transparent));
+}
 /* Slot anchors use display:contents; paint the global panel once, leaving conversation/Page plates alone. */
-html body[data-cx-ext-theme-background-s-bg] [data-cx-region="app"] [data-slot="main"] > :not([data-cx-region="conversation"], [data-plugins-section][data-standalone], [data-host-extension-page="theme-background"], [data-cx-web-ext-mount]) {
+html body[data-cx-ext-theme-background-s-bg] [data-cx-region="app"] [data-slot="main"] > :not([data-cx-region="conversation"], [data-group-chat-page], [data-plugins-section][data-standalone], [data-host-extension-page="theme-background"], [data-cx-web-ext-mount]) {
   background: color-mix(in srgb, var(--tb-canvas) var(--tb-p-bg), transparent);
   backdrop-filter: var(--tb-b-bg, none);
 }
@@ -411,9 +429,12 @@ html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"] [da
   box-shadow: none;
 }
 html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"] [data-row-key]:not(:is(:hover, :focus-within, [aria-selected="true"])) { --dsh-row-surface: transparent; }
+html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"] [data-group-room-id] { --dsh-group-avatar-ring: transparent; }
 html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"]::before,
+html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page]::before,
 html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"]:not([data-phone-drawer] *, [data-shell-overlay] *)::before,
-html body[data-cx-ext-theme-background-s-input] [data-composer-card]::before {
+html body[data-cx-ext-theme-background-s-input] [data-composer-card]::before,
+html body[data-cx-ext-theme-background-s-input] [data-cx-ext-theme-background-group-composer-card]::before {
   content: '';
   display: block;
   position: absolute;
@@ -422,7 +443,8 @@ html body[data-cx-ext-theme-background-s-input] [data-composer-card]::before {
   pointer-events: none;
   border-radius: inherit;
 }
-html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"]::before {
+html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"]::before,
+html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page]::before {
   background: color-mix(in srgb, var(--tb-canvas) var(--tb-p-bg), transparent);
   backdrop-filter: var(--tb-b-bg, none);
   transform: translateZ(0);
@@ -439,14 +461,14 @@ html body[data-cx-ext-theme-background-backdrop] [data-conversation-content][dat
 html body[data-cx-ext-theme-background-backdrop] [data-cx-region="conversation"][data-phase="hero"] [data-conversation-scroll] > [data-composer-seat],
 html body[data-cx-ext-theme-background-backdrop] [data-conversation-content][data-content-phase="hero"] > [data-conversation-scroll] > [data-composer-seat] {
   margin-top: auto;
-  padding-bottom: clamp(12px, 4vh, 40px);
+  padding-bottom: 0;
 }
 html body[data-cx-ext-theme-background-s-bg] [data-composer-seat] {
   --dsh-phone-composer-mask: transparent;
   background: transparent;
 }
 /* Keep the translucent chat scroll surface prepared without transforming its fixed descendants. */
-html:not([data-codexhost-window-hidden]) body[data-cx-ext-theme-background-backdrop] [data-conversation-scroll] {
+html:not([data-codexhost-window-hidden]) body[data-cx-ext-theme-background-backdrop] :is([data-conversation-scroll], [data-cx-ext-theme-background-group-scroll]) {
   will-change: scroll-position;
 }
 html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"] [data-disclosure-row] {
@@ -575,6 +597,24 @@ html body[data-cx-ext-theme-background-s-card] :is([data-diff], .md-code-block) 
   background: var(--dsw-alias-markdown-code-block);
   backdrop-filter: var(--tb-b-card, none);
 }
+html body[data-cx-ext-theme-background-s-card] :is(
+  [data-cx-ext-theme-background-group-user-bubble],
+  [data-group-chat-page] [data-group-member-pill],
+  [data-cx-ext-theme-background-group-quick-bar] button,
+  [data-group-chat-page] div[data-group-msg-seq] > span,
+  [data-group-chat-page] div[data-group-msg-seq] > div > div[title],
+  [data-group-chat-page] > header[data-window-drag] > div:first-child > div:last-child > button:not([aria-expanded]),
+  [data-group-chat-page] > [role="region"] button,
+  [data-return-to-group] > button:first-child
+) {
+  backdrop-filter: var(--tb-b-card, none);
+}
+html body[data-cx-ext-theme-background-s-card] [data-cx-ext-theme-background-group-user-bubble] {
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l1);
+}
+html body[data-cx-ext-theme-background-s-card] [data-group-chat-page] > [role="region"] button {
+  background: var(--tb-card-plate);
+}
 /* Keep the thought-child selector as specific as its blur rule, and after every chat-card blur. */
 html body[data-cx-ext-theme-background-s-card] [data-chat-flow-key]:not([data-chat-flow-key] *, [data-chat-near-viewport]) :is(.md-code-block, [data-diff], [data-variant="think"][data-expanded], section[data-turn-changes]),
 html body[data-cx-ext-theme-background-s-card] [data-chat-flow-key]:not([data-chat-flow-key] *, [data-chat-near-viewport]) [data-variant="think"][data-expanded] > [data-open] > * {
@@ -606,11 +646,12 @@ html body:is([data-cx-ext-theme-background-tone], [data-cx-ext-theme-background-
 html body[data-cx-ext-theme-background-s-input] {
   --dsw-specific-input-major: color-mix(in srgb, var(--tb-surface) var(--tb-p-input), transparent) !important;
 }
-html body[data-cx-ext-theme-background-s-input] :is([data-composer-card], [data-composer-toolbar]) {
+html body[data-cx-ext-theme-background-s-input] :is([data-composer-card], [data-composer-toolbar], [data-cx-ext-theme-background-group-composer-card]) {
   background: transparent;
   backdrop-filter: none;
 }
-html body[data-cx-ext-theme-background-s-input] [data-composer-card]::before {
+html body[data-cx-ext-theme-background-s-input] [data-composer-card]::before,
+html body[data-cx-ext-theme-background-s-input] [data-cx-ext-theme-background-group-composer-card]::before {
   background: var(--dsw-specific-input-major);
   backdrop-filter: var(--tb-b-input, none);
   transform: translateZ(0);
@@ -621,6 +662,8 @@ html body[data-cx-ext-theme-background-s-input] [data-composer-card] [data-input
 html body[data-cx-ext-theme-background-s-input] [data-composer-top-bar] {
   background: color-mix(in srgb, var(--tb-hover) var(--tb-p-input), transparent);
   color: var(--tb-text);
+  margin-bottom: 0;
+  padding-bottom: 5px;
 }
 html body[data-cx-ext-theme-background-s-input] [data-composer-stat] > button {
   color: var(--tb-muted);
@@ -659,18 +702,18 @@ html body[data-cx-ext-theme-background-palette] [data-host-extension-page="theme
   --cx-page-accent: var(--tb-accent);
 }
 html body[data-cx-ext-theme-background-scheme-override] [data-host-extension-page="theme-background"] > :not(header) > div { color-scheme: var(--tb-scheme) !important; }
-html body[data-lulu-theme][data-cx-ext-theme-background-backdrop] [data-cx-region="conversation"] { background: transparent !important; }
+html body[data-lulu-theme][data-cx-ext-theme-background-backdrop] :is([data-cx-region="conversation"], [data-group-chat-page]) { background: transparent !important; }
 
-body[data-cx-ext-theme-background-stroke] :is([data-cx-region="conversation"], [data-cx-region="topbar"]) { --tb-stroke: var(--tb-w-bg, 0px) var(--tb-c-bg, currentColor); }
+body[data-cx-ext-theme-background-stroke] :is([data-cx-region="conversation"], [data-cx-region="topbar"], [data-group-chat-page], [data-return-to-group]) { --tb-stroke: var(--tb-w-bg, 0px) var(--tb-c-bg, currentColor); }
 body[data-cx-ext-theme-background-stroke] [data-cx-region="sidebar"] { --tb-stroke: var(--tb-w-sidebar, 0px) var(--tb-c-sidebar, currentColor); }
-body[data-cx-ext-theme-background-stroke] :is(section[data-turn-changes], [data-lulu-changes], .lulu-running-changes, [data-diff], .md-code-block, [data-plan-card], [data-variant="think"][data-expanded], [role="menu"], [role="listbox"], [data-dockkit-content]) { --tb-stroke: var(--tb-w-card, 0px) var(--tb-c-card, currentColor); }
-body[data-cx-ext-theme-background-stroke] [data-composer-card] { --tb-stroke: var(--tb-w-input, 0px) var(--tb-c-input, currentColor); }
+body[data-cx-ext-theme-background-stroke] :is(section[data-turn-changes], [data-lulu-changes], .lulu-running-changes, [data-diff], .md-code-block, [data-plan-card], [data-variant="think"][data-expanded], [role="menu"], [role="listbox"], [data-dockkit-content], [data-cx-ext-theme-background-group-user-bubble], [data-group-chat-page] [data-group-member-pill], [data-cx-ext-theme-background-group-quick-bar]) { --tb-stroke: var(--tb-w-card, 0px) var(--tb-c-card, currentColor); }
+body[data-cx-ext-theme-background-stroke] :is([data-composer-card], [data-cx-ext-theme-background-group-composer-card]) { --tb-stroke: var(--tb-w-input, 0px) var(--tb-c-input, currentColor); }
 body[data-cx-ext-theme-background-stroke] :is([data-shortcut-modal="settings"], [data-host-extension-page="theme-background"]) { --tb-stroke: var(--tb-w-settings, 0px) var(--tb-c-settings, currentColor); }
 body[data-cx-ext-theme-background-stroke] {
   -webkit-text-stroke: var(--tb-stroke);
   paint-order: stroke fill;
 }
-body[data-cx-ext-theme-background-stroke] :is([data-cx-region], section[data-turn-changes], [data-lulu-changes], .lulu-running-changes, [data-diff], .md-code-block, [data-plan-card], [data-variant="think"][data-expanded], [role="menu"], [role="listbox"], [data-dockkit-content], [data-composer-card], [data-shortcut-modal="settings"], [data-host-extension-page="theme-background"]) { -webkit-text-stroke: var(--tb-stroke); }
+body[data-cx-ext-theme-background-stroke] :is([data-cx-region], [data-group-chat-page], [data-return-to-group], section[data-turn-changes], [data-lulu-changes], .lulu-running-changes, [data-diff], .md-code-block, [data-plan-card], [data-variant="think"][data-expanded], [role="menu"], [role="listbox"], [data-dockkit-content], [data-cx-ext-theme-background-group-user-bubble], [data-group-chat-page] [data-group-member-pill], [data-cx-ext-theme-background-group-quick-bar], [data-composer-card], [data-cx-ext-theme-background-group-composer-card], [data-shortcut-modal="settings"], [data-host-extension-page="theme-background"]) { -webkit-text-stroke: var(--tb-stroke); }
 body[data-cx-ext-theme-background-stroke] :is(svg, svg *) { -webkit-text-stroke: 0; }
 
 html body[data-cx-ext-theme-background-font] {
@@ -712,13 +755,19 @@ body[data-cx-ext-theme-background-backdrop]:not([data-codexhost-wallpaper-previe
 body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-previewing]) > [data-codexhost-wallpaper-layer] { visibility: hidden; }
 
 [data-composer-seat] [data-queue-dock],
-[data-composer-seat] [data-testid="todo-panel"] {
+[data-composer-seat] [data-testid="todo-panel"],
+[data-cx-ext-theme-background-group-composer-card] {
   position: relative;
+}
+[data-cx-ext-theme-background-group-pet-pad] {
+  box-sizing: border-box;
+  padding-inline-end: 94px;
 }
 [data-composer-card] > .tb-otter-pet,
 [data-composer-top-bar] > .tb-otter-pet,
 [data-composer-seat] [data-queue-dock] > .tb-otter-pet,
-[data-composer-seat] [data-testid="todo-panel"] > .tb-otter-pet {
+[data-composer-seat] [data-testid="todo-panel"] > .tb-otter-pet,
+[data-cx-ext-theme-background-group-composer-card] > .tb-otter-pet {
   position: absolute;
   right: 18px;
   bottom: calc(100% - 8px);
@@ -964,7 +1013,9 @@ body[data-cx-ext-theme-background-cover-native]:not([data-codexhost-wallpaper-pr
   [data-composer-card] > .tb-otter-pet,
   [data-composer-top-bar] > .tb-otter-pet,
   [data-composer-seat] [data-queue-dock] > .tb-otter-pet,
-  [data-composer-seat] [data-testid="todo-panel"] > .tb-otter-pet { width: 54px; height: 46px; right: 12px; bottom: calc(100% - 8px); }
+  [data-composer-seat] [data-testid="todo-panel"] > .tb-otter-pet,
+  [data-cx-ext-theme-background-group-composer-card] > .tb-otter-pet { width: 54px; height: 46px; right: 12px; bottom: calc(100% - 8px); }
+  [data-cx-ext-theme-background-group-pet-pad] { padding-inline-end: 72px; }
   .tb-otter-pet .tb-otter-bubble { right: calc(100% + 7px); bottom: 10px; }
   .tb-otter-pet .tb-otter-pill { padding: 3px 7px; gap: 5px; font-size: 10.5px; }
 }

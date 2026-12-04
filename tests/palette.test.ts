@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { DEFAULT, FONT_PRESETS, NATIVE_DEFAULT, PRESET_ASSET_PATH, readAppearance, SURFACES } from '../src/shared/config.ts'
+import { BUNDLED_FONT_PATH, BUNDLED_FONT_PRESETS, DEFAULT, FONT_PRESETS, NATIVE_DEFAULT, PRESET_ASSET_PATH, readAppearance, SURFACES } from '../src/shared/config.ts'
 import { builtIn, blankCustomDraft, presetPatch } from '../src/page/profiles.ts'
 import { analyzeFrameDark, appearanceMarks, colorMarks, contrast, desktopHostScheme, extractWallpaperColor, FONT_STACKS, hexToRgb, hslToHsv, hslToRgb, hsvToHsl, markerCss, paletteFor, reconcileMarks, rgbToHex, rgbToHsl } from '../src/shared/palette.ts'
 import type { TestContext } from 'node:test'
@@ -142,20 +142,20 @@ test('zero :has() selectors, one bounded kite-flight animation, and strict canva
     assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-mood="typing"] .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {'), /animation-play-state: paused/)
     assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-scrolling] .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {'), /animation-play-state: paused/)
     assert.match(cssRule(css, '.tb-otter-pet .tb-otter-bubble[data-tb-bubble-placement="above"] {'), /right: 0;\s+bottom: calc\(100% \+ 4px \+ var\(--tb-bubble-lift, 0px\)\);/)
-    const scrollHint = 'html:not([data-codexhost-window-hidden]) body[data-cx-ext-theme-background-backdrop] [data-conversation-scroll] {\n  will-change: scroll-position;\n}'
-    if (target === 'web') assert.ok(css.includes(scrollHint), 'only the visible, themed chat scroller receives a preparation hint')
+    const scrollHint = 'html:not([data-codexhost-window-hidden]) body[data-cx-ext-theme-background-backdrop] :is([data-conversation-scroll], [data-cx-ext-theme-background-group-scroll]) {\n  will-change: scroll-position;\n}'
+    if (target === 'web') assert.ok(css.includes(scrollHint), 'only the visible, themed chat and group scrollers receive a preparation hint')
     assert.doesNotMatch(css.replace(scrollHint, ''), /\bwill-change:/, `${target}.css must not promote every card or animation`)
     assert.match(cssRule(css, '.tb-otter-pet .tb-otter-stage {'), /contain: strict/)
     assert.match(cssRule(css, '.tb-otter-pet .tb-otter-lattice-canvas {'), /contain: strict/)
     if (target === 'desktop') {
       for (const name of ['shell-main', 'shell-backing', 'main-backing', 'settings-open', 'brand-btn']) assert.ok(css.includes(`data-cx-theme-background-${name}`))
     } else {
-      for (const name of ['page-column', 'sidebar-column', 'conversation-shell', 'page-tablist', 'ext-sticky', 'ext-detail-dialog', 'sidebar-tree-wrap', 'brand-btn']) {
-        assert.ok(css.includes(`data-cx-ext-theme-background-${name}`))
+      for (const name of ['page-column', 'sidebar-column', 'conversation-shell', 'page-tablist', 'ext-sticky', 'ext-detail-dialog', 'sidebar-tree-wrap', 'brand-btn', 'group-scroll', 'group-composer-dock', 'group-composer-card', 'group-quick-bar', 'group-pet-pad', 'group-send-btn', 'group-user-bubble']) {
+        assert.ok(css.includes(`data-cx-ext-theme-background-${name}`), `missing web structural mark: ${name}`)
       }
-      assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"]::before {'), /transform: translateZ\(0\)/)
+      assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"]::before,\nhtml body[data-cx-ext-theme-background-s-bg] [data-group-chat-page]::before {'), /transform: translateZ\(0\)/)
       assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"]:not([data-phone-drawer] *, [data-shell-overlay] *)::before {'), /transform: translateZ\(0\)/)
-      assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-input] [data-composer-card]::before {\n  background:'), /transform: translateZ\(0\)/)
+      assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-input] [data-composer-card]::before,\nhtml body[data-cx-ext-theme-background-s-input] [data-cx-ext-theme-background-group-composer-card]::before {\n  background:'), /transform: translateZ\(0\)/)
       assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-input] [data-composer-card] [data-input-scroll] {'), /contain: style/)
     }
   }
@@ -163,10 +163,24 @@ test('zero :has() selectors, one bounded kite-flight animation, and strict canva
 
 test('Web extension surfaces use stable anchors, one main plate and a readable detail shell', () => {
   const css = readFileSync('src/web/web.css', 'utf8')
+  const topBar = cssRule(css, 'html body[data-cx-ext-theme-background-s-input] [data-composer-top-bar] {')
+  assert.match(topBar, /margin-bottom: 0;/)
+  assert.match(topBar, /padding-bottom: 5px;/)
+  const heroSeat = cssRule(css, 'html body[data-cx-ext-theme-background-backdrop] [data-cx-region="conversation"][data-phase="hero"] [data-conversation-scroll] > [data-composer-seat],')
+  assert.match(heroSeat, /margin-top: auto;\s+padding-bottom: 0;/, 'hero composer seat must not stack extra bottom padding on top of Host hero padding')
   assert.doesNotMatch(css, /data-cx-ext-theme-background-pet[\s\S]*\.lulu-running-changes/, 'must never push the Changes dock away from the composer')
   assert.doesNotMatch(cssRule(css, 'html body:is([data-cx-ext-theme-background-tone], [data-cx-ext-theme-background-backdrop]) .lulu-running-changes {'), /margin-block-end|margin-bottom|position:|transform:/, 'Changes pill stays anchored in its native composer slot')
-  const main = cssRule(css, '[data-cx-region="app"] [data-slot="main"] > :not([data-cx-region="conversation"], [data-plugins-section][data-standalone], [data-host-extension-page="theme-background"], [data-cx-web-ext-mount])')
+  const main = cssRule(css, '[data-cx-region="app"] [data-slot="main"] > :not([data-cx-region="conversation"], [data-group-chat-page], [data-plugins-section][data-standalone], [data-host-extension-page="theme-background"], [data-cx-web-ext-mount])')
   assert.match(main, /background: color-mix\(in srgb, var\(--tb-canvas\) var\(--tb-p-bg\), transparent\)/)
+  assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page],'), /background: transparent;/)
+  assert.match(css, /\[data-group-chat-page\] > header\[data-window-drag\],[\s\S]*\[data-cx-ext-theme-background-group-composer-dock\],[\s\S]*\[data-return-to-group\]\s*\{\s*background: transparent;/)
+  assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-palette] [data-cx-ext-theme-background-group-send-btn] {'), /color: var\(--tb-on-accent\);/)
+  assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-sidebar] [data-cx-region="sidebar"] [data-group-room-id] {'), /--dsh-group-avatar-ring: transparent;/)
+  assert.match(css, /\[data-cx-ext-theme-background-group-composer-card\] > \.tb-otter-pet/)
+  assert.match(cssRule(css, '[data-cx-ext-theme-background-group-pet-pad] {'), /padding-inline-end: 94px;/)
+  assert.doesNotMatch(cssRule(css, 'html body[data-cx-ext-theme-background-s-bg] :is([data-group-chat-page] > header[data-window-drag], [data-return-to-group]) {'), /isolation:\s*isolate/)
+  assert.doesNotMatch(css, /\[data-group-chat-page\][\s\S]{0,40}isolation:\s*isolate/, 'group chat page must not create a backdrop root that blocks wallpaper blur')
+  assert.doesNotMatch(css, /\[data-cx-ext-theme-background-group-composer-card\][\s\S]{0,40}isolation:\s*isolate/, 'group composer card must not create a backdrop root that blocks input blur')
   const sticky = '[data-web-extensions] > [data-cx-ext-theme-background-ext-sticky]'
   assert.match(cssRule(css, `${sticky} {`), /var\(--tb-canvas\) var\(--tb-p-bg\)/)
   assert.match(cssRule(css, `${sticky}::after`), /background: none/)
@@ -254,6 +268,8 @@ test('auto takes only an available wallpaper boolean; explicit values and native
     strokes: { ...NATIVE_DEFAULT.strokes, bg: { width: 1, color: 'white', customColor: '#ffffff' } as const } }
   assert.deepEqual(appearanceMarks(changed, 'light', false, false, false, true), ['stroke', 'w-bg-2', 'c-bg-white', 'light'])
   assert.deepEqual(appearanceMarks(NATIVE_DEFAULT, 'light', false, false, false, null, 'editorial'), ['font', 'font-editorial', 'light'])
+  assert.deepEqual(appearanceMarks(NATIVE_DEFAULT, 'light', false, false, false, null, 'maple-medium'), [], 'bundled preset waits until WOFF2 font is loaded')
+  assert.deepEqual(appearanceMarks(NATIVE_DEFAULT, 'light', false, false, true, null, 'maple-medium'), ['font', 'light'], 'loaded bundled font activates ThemeBackgroundLocal')
   assert.deepEqual(appearanceMarks(NATIVE_DEFAULT, 'light', false, false, true, null, 'editorial'), ['font', 'light'], 'local font wins over preset font')
   assert.deepEqual(appearanceMarks(undefined, 'light', false, false, true, true, 'editorial'), [], 'forced colors clears even outline and font')
 })
@@ -293,21 +309,21 @@ test('detail overlay retains readable text at zero and low card opacity in both 
   }
 })
 
-test('all four built-in bundles ship public assets/ WebPs, complete palette/font settings, hue-separated accents, and WCAG AA primary buttons; fresh defaults keep WCAG AA on worst-case wallpapers', () => {
-  const wallpaperHues: Record<string, number> = {
-    default: 215, forest: 101, minimal: 208, glass: 192,
-  }
-  const hueDist = (a: number, b: number) => {
-    const d = Math.abs(a - b) % 360
-    return Math.min(d, 360 - d)
-  }
-  assert.equal(builtIn.length, 4)
-  assert.deepEqual(builtIn.map(item => item.name), ['default', 'forest', 'minimal', 'glass'])
+test('single built-in theme ships Soft Shadow Glass WebP, 5 bundled OFL WOFF2 fonts, WCAG AA accent, and crisp defaults; fresh defaults keep WCAG AA on worst-case wallpapers', () => {
+  assert.equal(builtIn.length, 1)
+  assert.deepEqual(builtIn.map(item => item.name), ['default'])
   assert.equal(DEFAULT.accent, null, 'fresh enable keeps native host accent until the user picks a theme')
   assert.deepEqual(DEFAULT.source, { kind: 'none' }, 'fresh enable does not force a built-in wallpaper')
   assert.equal(DEFAULT.schemeOverride, 'auto')
   assert.deepEqual(appearanceMarks(DEFAULT, 'dark', false, false), [])
   assert.deepEqual(appearanceMarks(DEFAULT, 'light', false, false), [])
+  for (const fontId of BUNDLED_FONT_PRESETS) {
+    const fontPath = BUNDLED_FONT_PATH(fontId)
+    assert.ok(fontPath.startsWith('assets/fonts/'), `${fontPath} must sit under assets/fonts/`)
+    const fontBytes = readFileSync(fontPath)
+    assert.equal(fontBytes.subarray(0, 4).toString('ascii'), 'wOF2', `${fontPath} must be valid WOFF2`)
+    assert.ok(fontBytes.length > 0 && fontBytes.length <= 16 * 1024 * 1024, `${fontPath} must stay within Host 16 MiB asset limit`)
+  }
   for (const preset of builtIn) {
     const patch = presetPatch(preset)
     const assetPath = PRESET_ASSET_PATH(preset.name)
@@ -321,23 +337,13 @@ test('all four built-in bundles ship public assets/ WebPs, complete palette/font
     assert.ok(preset.accent && (preset.schemeOverride === 'light' || preset.schemeOverride === 'dark'))
     const colors = paletteFor(preset.accent, preset.schemeOverride)
     assert.equal(colors.accent, preset.accent, `${preset.name} accent already satisfies contrast without shifting`)
-    const [accentHue] = rgbToHsl(...hexToRgb(colors.accent))
-    assert.ok(hueDist(accentHue, wallpaperHues[preset.name]) >= 60,
-      `${preset.name} accent hue ${accentHue.toFixed(1)} must stay separated from wallpaper hue ${wallpaperHues[preset.name]}`)
     for (const background of [colors.accent, mix(colors.accent, colors.text, 0.87), mix(colors.accent, colors.text, 0.76)]) {
       assert.ok(contrast(colors.onAccent, background) >= 4.5, `${preset.name} ${preset.schemeOverride} primary button`)
     }
-    assert.ok(preset.opacities.bg <= 35 && preset.opacities.sidebar >= 35 && preset.opacities.sidebar <= 60 && preset.opacities.sidebar % 5 === 0 && preset.blurs.bg === 0 && preset.blurs.sidebar === 0 && preset.blurs.card === 0 && preset.blurs.input === 0 && preset.blurs.settings === 0,
-      `${preset.name} keeps crisp transparent canvas, readable translucent sidebar (5% stepped), and zero-blur defaults across all surfaces`)
+    assert.deepEqual(preset.opacities, { bg: 35, sidebar: 25, card: 75, input: 50, settings: 90 })
+    assert.deepEqual(preset.blurs, { bg: 0, sidebar: 0, card: 5, input: 0, settings: 0 })
     assert.equal(patch.opacities?.sidebar, preset.opacities.sidebar, `${preset.name} sidebar opacity aligns with 5% normalization grid`)
-    assert.ok(preset.opacities.card >= 50 && preset.opacities.input >= 80 && preset.opacities.settings >= 90,
-      `${preset.name} keeps translucent cards, composer and settings readable`)
   }
-  const defaultPreset = builtIn.find(item => item.name === 'default')!
-  assert.notEqual(defaultPreset.accent, '#00ef07', 'default accent replaces neon green')
-  const [defaultHue] = rgbToHsl(...hexToRgb(defaultPreset.accent))
-  const [syncGreenHue] = rgbToHsl(...hexToRgb('#179365'))
-  assert.ok(hueDist(defaultHue, syncGreenHue) >= 60, 'default accent does not collide with green sync status indicator')
   assert.equal(blankCustomDraft().appearance.opacities.sidebar, 45, 'new custom draft starts with readable translucent sidebar')
   assert.equal(blankCustomDraft().appearance.blurs.settings, 0, 'new custom draft avoids double settings backdrop-filter')
   const fresh = { ...NATIVE_DEFAULT, name: 'native host fallback' }

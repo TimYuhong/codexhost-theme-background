@@ -12,7 +12,7 @@ const WORK_SPARKS = ['⚡', '✦', '✧'] as const
 const DONE_HOLD_MS = 1800
 const IDLE_MIN_MS = 11000
 const IDLE_SPAN_MS = 7000
-const BUBBLE_SCOPE_SEL = '[data-composer-seat], [data-codex-composer-root]'
+const BUBBLE_SCOPE_SEL = '[data-composer-seat], [data-codex-composer-root], [data-cx-ext-theme-background-group-composer-dock]'
 const BUBBLE_OBSTACLE_SEL = '[role="status"], [data-lulu-changes], .lulu-running-changes, button, a'
 const BUBBLE_ENTER_GAP = 10
 const BUBBLE_EXIT_GAP = 22

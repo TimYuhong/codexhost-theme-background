@@ -41,6 +41,19 @@ Desktop 在独立 OS 测试账户或 VM 中启动。Web 使用新 Chrome 用户�
 
 可以在 Elements 查 `.tb-desktop-layer`、`.tb-web-layer`、`[data-cx-web-ext-mount="theme-background"]`。从实际绘制节点读取 `backgroundColor`、`backdropFilter`、`webkitTextStrokeWidth` 和 `fontFamily`。只读核对临时 Host 的 `settings.json`，分别观测关闭管理页、热禁用和卸载。切换语言时保留焦点，头像、窗口菜单和其他插件的交互维持正常。
 
+## 单一内置主题「轻阴影毛玻璃」、五款离线内置字体、群聊全量适配与新会话卡位修正（v2.0.1）
+
+基线为 `804a23c`（`v1.1.7`），在 2026-12-04 整合以下功能与体验升级，统一发布为 `v2.0.1`：
+
+1. **新会话顶栏与英雄卡位修正**：收拢新会话 `[data-composer-top-bar]` 底缘间距消除与下方输入卡半透明接缝重叠，并将新会话 `[data-composer-seat]` 下移对齐至常规执行态输入框基线。
+2. **群聊（Group Chat）全量主题适配**：覆盖 `[data-group-chat-page]`、`[data-return-to-group]` 与侧栏 `[data-group-room-id]`，补齐单次合成 GPU 底板、透明顶栏与底栏、毛玻璃用户气泡与输入卡、亮色强调色发送按钮高对比度，以及群聊页水獭挂件挂载、运行态监测、快捷栏净距与相对几何避让。
+3. **单一内置参考主题「轻阴影毛玻璃」**：移除原有四套冗余内置方案及壁纸，仅保留一套「轻阴影毛玻璃」（`default`：`assets/presets/default.webp` 建筑轻影磨砂壁纸、青苔绿强调色 `#217f14`、浅色模式、五区通透 `35/25/75/50/90`、卡片磨砂 `5 px`、默认字体 `Maple Mono CN 中等`），旧内置 ID 与旧字体预设在配置归一化层保持向后兼容迁移；精简 `manifest.json`、中英文 README 简介，并重拍两张 `1280×800`「轻阴影毛玻璃」专属预览图（`preview-main.webp` 与 `preview-settings.webp`）。
+4. **五款离线内置字体（SIL OFL 1.1）**：移除旧系统占位预设，内置 `LXGW WenKai Mono`（霞鹜文楷等宽）与 `Maple Mono CN`（常规/中等/斜体/粗体）五份实用中英子集 WOFF2 字体（`assets/fonts/*.woff2`，每份覆盖 GB2312 + 常用繁体与现代 UI/符号共 11,953 码位，保留全部排版特性），通过 CSP 安全的 `ArrayBuffer` + `FontFace` 双端离线加载，完整 SIL OFL 1.1 声明附于 `LICENSE`；`verify.mjs` 与 `pack.py` 同步升级校验精确 17 文件清单与 `wOF2` 文件头签名。
+
+自动检查环境为 Windows、Node 24.22.1、pnpm 10.32.1（Corepack）、Python 3.12.7。`typecheck`、`test`（**97/97** 通过，新增群聊结构标记/运行态/清理断言、单一内置主题与 5 份 WOFF2 离线字体及向后兼容迁移断言）、`manifest`（指定独立参考目录真实 Host Zod schema）、`build`、`verify`（精确 17 文件、WebP/PNG/WOFF2 魔数校验及 5 项反例拒绝）、`python scripts/pack.py`、双项残留扫描（均为 0 命中）及 `git diff --check` 全量通过。隔离无头 Chrome 已验证群聊三场景、新会话接缝与新版两张 `1280×800` 预览图（均成功加载内置 `Maple Mono CN Medium` 字体、零控制台报错）；本机无独立 OS 测试账户或 VM，未在隔离账号环境执行原生 WebView2/Desktop 的完整 M01–M13 实测。
+
+八个核心文件大小（B）：`manifest.json` 3333、`LICENSE` 6038、`page.mjs` 155429、`page.css` 36675、`desktop.js` 80356、`desktop.css` 83791、`web.mjs` 79169、`web.css` 113883；两张预览图与内置壁纸大小（B）：`preview-main.webp` 50902、`preview-settings.webp` 58564、`assets/presets/default.webp` 30870；五份离线内置字体大小（B）：`wenkai.woff2` 2264628、`maple-regular.woff2` 2371300、`maple-medium.woff2` 2410268、`maple-italic.woff2` 2574952、`maple-bold.woff2` 2420924。dist/ZIP 均为 17 个文件；ZIP 为 `release/theme-background-2.0.1.zip`，**12,392,387 B**，SHA-256 为 `10b12983cd987375965fee94ae0c4bd254c9b83f02a468b236a570ef1dd0927d`。生成物不提交。
+
 ## 聊天滚动渲染修复、零 `:has()` 与 60fps Canvas 水獭自适应执行卡片（v1.1.7）
 
 基线为 `50703b4`（`v1.1.6`），在 2026-12-04 完成以下整合修复、交互升级与新版预览图重拍，统一发布为 `v1.1.7`：

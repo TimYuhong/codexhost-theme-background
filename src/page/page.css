@@ -344,7 +344,7 @@
 [data-tb-page] .tb-presets {
   display: grid;
   gap: 0.75rem;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
 }
 [data-tb-page] .tb-preset-header {
   display: flex;
@@ -392,7 +392,7 @@
 [data-tb-page] .tb-font-presets {
   display: grid;
   gap: 0.5rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
 }
 [data-tb-page] .tb-font-chip {
   display: grid;
@@ -529,10 +529,7 @@
   background: color-mix(in srgb, var(--tb-preset-accent, var(--tb-accent)) 10%, var(--tb-surface));
   border: 1px solid color-mix(in srgb, var(--tb-preset-accent, var(--tb-accent)) 22%, var(--tb-border));
 }
-[data-tb-page] .tb-preset-default { --tb-preset-base: #18294a; }
-[data-tb-page] .tb-preset-forest { --tb-preset-base: #1f3c2d; }
-[data-tb-page] .tb-preset-minimal { --tb-preset-base: #7c8d9c; }
-[data-tb-page] .tb-preset-glass { --tb-preset-base: #b8cbed; }
+[data-tb-page] .tb-preset-default { --tb-preset-base: #d7deda; max-width: 24rem; }
 [data-tb-page] .tb-preset-art[data-tb-effect="mesh"] { background: radial-gradient(circle at 22% 28%, #5274d8, transparent 52%), radial-gradient(circle at 78% 72%, #3ca691, transparent 54%), #192238; }
 [data-tb-page] .tb-preset-art[data-tb-effect="aurora"] { background: linear-gradient(135deg, #10203c, #258575, #aa72a2); }
 [data-tb-page] .tb-preset-art[data-tb-effect="nebula"] { background: radial-gradient(ellipse at 62% 35%, #a85797, #46204e, #151d3c); }

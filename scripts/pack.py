@@ -9,11 +9,16 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 NAMES = sorted((
     'LICENSE', 'manifest.json', 'page.mjs', 'page.css',
     'desktop.js', 'desktop.css', 'web.mjs', 'web.css',
-    'icon.png', 'preview-dark.webp', 'preview-settings.webp', 'preview-light.webp',
-    'assets/presets/default.webp', 'assets/presets/forest.webp', 'assets/presets/glass.webp', 'assets/presets/minimal.webp',
+    'icon.png', 'preview-main.webp', 'preview-settings.webp',
+    'assets/presets/default.webp',
+    'assets/fonts/wenkai.woff2',
+    'assets/fonts/maple-regular.woff2',
+    'assets/fonts/maple-medium.woff2',
+    'assets/fonts/maple-italic.woff2',
+    'assets/fonts/maple-bold.woff2',
 ))
 MIB = 1024 * 1024
-ZIP_BUDGET = 4 * MIB
+ZIP_BUDGET = 64 * MIB
 
 
 def require(condition, message):
@@ -52,6 +57,7 @@ def main():
     )
     for name, path in source.items():
         limit = (
+            16 * MIB if name.endswith('.woff2') else
             256 * 1024 if name.endswith('.css') else
             512 * 1024 if name.endswith(('.js', '.mjs', '.webp')) else
             128 * 1024

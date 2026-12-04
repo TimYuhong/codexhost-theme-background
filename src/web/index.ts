@@ -13,14 +13,18 @@ import { createWindowChrome, DARK_ATTR, THEME_SOURCE } from './chrome.ts'
 const APP = '[data-cx-region="app"]'
 const COMPOSER = '[data-composer-card]'
 const COMPOSER_SEAT = '[data-composer-seat]'
+const GROUP_PAGE = '[data-group-chat-page]'
+const GROUP_COMPOSER = '[data-cx-ext-theme-background-group-composer-card]'
+const COMPOSER_INPUT_HOST = `${COMPOSER}, ${GROUP_COMPOSER}`
 const PET_ANCHORS = [
   '[data-composer-seat] [data-testid="todo-panel"]',
   '[data-composer-seat] [data-queue-dock]',
   '[data-composer-top-bar]',
   COMPOSER,
+  GROUP_COMPOSER,
 ] as const
-const PET_WATCH = '[data-testid="todo-panel"], [data-queue-dock], [data-composer-top-bar], [data-composer-card], [role="status"], [data-lulu-changes], .lulu-running-changes'
-const ACTIVITY_WATCH = '[data-chat-running], [data-conversation-session]'
+const PET_WATCH = '[data-testid="todo-panel"], [data-queue-dock], [data-composer-top-bar], [data-composer-card], [role="status"], [data-lulu-changes], .lulu-running-changes, [data-group-chat-page] textarea'
+const ACTIVITY_WATCH = '[data-chat-running], [data-conversation-session], [data-group-chat-page]'
 const WEB_STOP_BTN = '[data-toolbar-fixed="end"] button svg rect[width="10"][height="10"]'
 const STRUCTURE_WATCH = `${APP}, ${COMPOSER_SEAT}, ${PET_WATCH}, ${ACTIVITY_WATCH}, [data-chat-flow], [data-conversation-content], [data-host-extension-page="theme-background"], [data-cx-region="sidebar"], [data-web-extensions], [data-web-extension-detail]`
 const SKIP_SCAN_TAGS = new Set(['SPAN', 'CODE', 'PRE', 'P', 'LI', 'A', 'STRONG', 'EM', 'SVG', 'PATH', 'BR', 'TR', 'TD', 'TH', 'G', 'CIRCLE', 'RECT', 'LINE'])
@@ -38,6 +42,8 @@ export function activate(api: WebApi): Dispose {
   let cachedSessionEl: Element | null = null, cachedComposerSeat: Element | null = null, cachedComposerCard: Element | null = null
   let cachedEditor: Element | null = null
   let cachedPageHost: Element | null = null, cachedSidebarEl: Element | null = null, cachedSidebarCol: Element | null = null
+  let cachedGroupPage: Element | null = null, cachedGroupTimeline: Element | null = null
+  let cachedGroupDock: Element | null = null, cachedGroupTextarea: Element | null = null, cachedGroupStatus: Element | null = null
   function cacheHosts() {
     if (!cachedApp?.isConnected || !cachedApp.matches(APP)) cachedApp = doc.querySelector(APP)
     if (!cachedSessionEl?.isConnected) cachedSessionEl = doc.querySelector('[data-conversation-session]')
@@ -45,9 +51,26 @@ export function activate(api: WebApi): Dispose {
     if (!cachedComposerSeat?.isConnected) cachedComposerSeat = doc.querySelector(COMPOSER_SEAT)
     if (!cachedComposerCard?.isConnected) cachedComposerCard = (cachedComposerSeat ?? doc).querySelector(COMPOSER)
     if (!cachedEditor?.isConnected) cachedEditor = (cachedComposerCard ?? cachedComposerSeat)?.querySelector('[data-composer-input], [contenteditable="true"]') ?? null
+    if (!cachedGroupPage?.isConnected) cachedGroupPage = (cachedApp ?? doc).querySelector(GROUP_PAGE)
+    if (cachedGroupPage) {
+      if (!cachedGroupTextarea?.isConnected) cachedGroupTextarea = cachedGroupPage.querySelector('textarea')
+    } else {
+      cachedGroupTimeline = cachedGroupDock = cachedGroupTextarea = cachedGroupStatus = null
+    }
   }
   const detectWebActivity = () => {
     cacheHosts()
+    if (cachedGroupPage?.isConnected) {
+      const roomId = cachedGroupPage.getAttribute('data-group-chat-page') || ''
+      const sessionKey = roomId ? `group:${roomId}` : undefined
+      if (!cachedGroupStatus?.isConnected) {
+        cachedGroupStatus = null
+        const tail = cachedGroupTimeline?.lastElementChild
+        if (tail?.getAttribute('role') === 'status') cachedGroupStatus = tail
+        cachedGroupStatus ??= (cachedGroupTimeline ?? cachedGroupPage).querySelector('[role="status"]')
+      }
+      return { active: !!cachedGroupStatus, sessionKey }
+    }
     if (!cachedRunningEl?.isConnected) {
       cachedRunningEl = null
       let tail = cachedFlow?.lastElementChild
@@ -61,7 +84,7 @@ export function activate(api: WebApi): Dispose {
     if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent), elapsedElement: runningEl }
     return { active: !!cachedComposerCard?.querySelector(WEB_STOP_BTN), sessionKey }
   }
-  const pet = createOtterPet(doc, PET_ANCHORS, host => api.dom.mount(host, 'append'), COMPOSER, { detectActivity: detectWebActivity })
+  const pet = createOtterPet(doc, PET_ANCHORS, host => api.dom.mount(host, 'append'), COMPOSER_INPUT_HOST, { detectActivity: detectWebActivity })
   let active = true, queued = false, ready = false, retryMedia = false
   let frameDark: boolean | null = null
   let config: ThemeConfig | undefined, body = doc.body
@@ -125,6 +148,41 @@ export function activate(api: WebApi): Dispose {
           addMark(parent, 'conversation-shell')
         }
       }
+    }
+    if (cachedGroupPage?.isConnected) {
+      const textarea = cachedGroupTextarea?.isConnected ? cachedGroupTextarea : (cachedGroupTextarea = cachedGroupPage.querySelector('textarea'))
+      const card = textarea?.parentElement?.tagName === 'DIV' ? textarea.parentElement : null
+      let dock = card?.parentElement ?? null
+      while (dock && dock.parentElement !== cachedGroupPage) dock = dock.parentElement
+      cachedGroupDock = dock?.tagName === 'DIV' ? dock : null
+      let scroll = cachedGroupDock?.previousElementSibling ?? null
+      while (scroll && (scroll.tagName !== 'DIV' || scroll.hasAttribute('role'))) scroll = scroll.previousElementSibling
+      cachedGroupTimeline = scroll?.firstElementChild?.tagName === 'DIV' ? scroll.firstElementChild : null
+      addMark(scroll, 'group-scroll')
+      addMark(cachedGroupDock, 'group-composer-dock')
+      addMark(card, 'group-composer-card')
+      const quickBar = card?.previousElementSibling
+      if (quickBar?.tagName === 'DIV' && !quickBar.hasAttribute('role')) {
+        addMark(quickBar, 'group-quick-bar')
+        if (petEnabled()) addMark(quickBar, 'group-pet-pad')
+      }
+      const sendBtn = textarea?.nextElementSibling?.lastElementChild
+      if (sendBtn?.tagName === 'BUTTON') addMark(sendBtn, 'group-send-btn')
+      if (cachedGroupTimeline) {
+        for (const row of cachedGroupTimeline.children) {
+          if (row.tagName !== 'DIV' || !row.hasAttribute('data-group-msg-seq')) continue
+          for (const child of row.children) {
+            if (child.tagName !== 'DIV' || !child.children.length) continue
+            let hasBubbleBody = false
+            for (const grand of child.children) {
+              if (grand.tagName === 'DIV' && !grand.hasAttribute('title')) { hasBubbleBody = true; break }
+            }
+            if (hasBubbleBody) { addMark(child, 'group-user-bubble'); break }
+          }
+        }
+      }
+    } else {
+      cachedGroupTimeline = cachedGroupDock = cachedGroupTextarea = cachedGroupStatus = null
     }
     for (const el of new Set([...columnMarks.keys(), ...next.keys()])) {
       const owned = columnMarks.get(el) ?? new Set<string>()
@@ -241,7 +299,10 @@ export function activate(api: WebApi): Dispose {
       for (const record of records) {
         if (record.type === 'attributes') {
           if (record.attributeName === 'data-conversation-session') needsPet = true
-          else if (record.attributeName === 'data-phase' &&
+          else if (record.attributeName === 'data-group-chat-page') {
+            cachedGroupStatus = null
+            needsColumns = needsPet = true
+          } else if (record.attributeName === 'data-phase' &&
             (record.target === cachedEditor || (record.target.nodeType === 1 && (record.target as Element).hasAttribute('data-composer-input')))) {
             continue
           } else {
@@ -256,6 +317,26 @@ export function activate(api: WebApi): Dispose {
               if (node.nodeType === 1 && (node as Element).hasAttribute('data-chat-running')) needsPet = true
             }
           }
+          continue
+        }
+        if (cachedGroupPage?.isConnected && cachedGroupPage.contains(record.target)) {
+          if (record.target === cachedGroupTextarea || cachedGroupTextarea?.contains(record.target)) continue
+          if (cachedGroupTimeline?.isConnected && cachedGroupTimeline.contains(record.target)) {
+            if (record.target === cachedGroupTimeline) {
+              for (const node of [...record.addedNodes, ...record.removedNodes]) {
+                if (node.nodeType !== 1) continue
+                const el = node as Element
+                if (el.getAttribute('role') === 'status') { cachedGroupStatus = null; needsPet = true }
+                else if (el.tagName === 'DIV' && el.hasAttribute('data-group-msg-seq')) needsColumns = true
+              }
+            }
+            continue
+          }
+          if (cachedGroupDock?.isConnected && cachedGroupDock.contains(record.target)) {
+            if (record.target === cachedGroupDock || record.target === cachedGroupDock.firstElementChild) needsColumns = needsPet = true
+            continue
+          }
+          if (record.target === cachedGroupPage) needsColumns = needsPet = true
           continue
         }
         if (cachedSidebarEl?.isConnected && cachedSidebarCol?.contains(record.target)) continue
@@ -288,7 +369,7 @@ export function activate(api: WebApi): Dispose {
     const source = config?.source
     if (notice.type === 'media-changed' && (source?.kind === 'local-image' || source?.kind === 'local-video') && source.id === notice.id) backdrop?.retry()
   })
-  const effects = createEffects(doc, api.signal, media, notices, refresh)
+  const effects = createEffects(doc, api.signal, media, notices, refresh, async path => api.assets.url(path))
   const reader = readSettings(api.storage, result => {
     effects.adopt(result.state === 'ready' ? result.config : undefined)
     refresh()
@@ -324,7 +405,7 @@ export function activate(api: WebApi): Dispose {
   }
   api.signal.addEventListener('abort', dispose, { once: true })
   structure.observe(doc, { childList: true, subtree: true, attributes: true,
-    attributeFilter: ['data-conversation-session', 'data-phase', 'data-host-extension-page', 'data-cx-region'] })
+    attributeFilter: ['data-conversation-session', 'data-group-chat-page', 'data-phase', 'data-host-extension-page', 'data-cx-region'] })
   rootObserver.observe(doc.documentElement, { attributes: true, attributeFilter: [WINDOWS_TITLEBAR, THEME_SOURCE] })
   watchBody()
   for (const query of [forced, reduced]) query.addEventListener('change', refresh)

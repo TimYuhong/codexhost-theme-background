@@ -26,7 +26,13 @@ class El {
   get id() { return this.getAttribute('id') ?? '' }
   get nodeType() { return 1 }
   get isConnected(): boolean { return this.tagName === 'HTML' || !!this.parentElement?.isConnected }
+  get firstElementChild(): El | null { return this.children[0] ?? null }
   get lastElementChild(): El | null { return this.children.at(-1) ?? null }
+  get nextElementSibling(): El | null {
+    const siblings = this.parentElement?.children ?? []
+    const idx = siblings.indexOf(this)
+    return idx >= 0 ? siblings[idx + 1] ?? null : null
+  }
   get previousElementSibling(): El | null {
     const siblings = this.parentElement?.children ?? []
     return siblings[siblings.indexOf(this) - 1] ?? null
@@ -225,6 +231,153 @@ for (const { target, hasFlow } of [{ target: 'web', hasFlow: true }, { target: '
   assert.equal(stats.updates, before.updates, 'activity, dock and layout events never update the wallpaper')
   assert.equal(stats.applies, before.applies, 'activity, dock and layout events never reapply appearance')
   if (!hasFlow) signal.abort()
+  dispose(); signal.abort()
+  assert.ok(observers.every(observer => observer.targets.length === 0))
+  for (const node of [root, body, ...root.all()]) assert.ok([...node.attrs.keys()].every(key => !key.startsWith(prefix)))
+})
+
+test('web group chat marks structural slots, skips streamed agent subtrees, tracks running status and cleans marks', async () => {
+  const el = (attrs: Record<string, string> = {}, tag = 'DIV') => new El(tag, attrs)
+  const root = el({}, 'HTML'), body = el({}, 'BODY'), app = el({ 'data-cx-region': 'app', id: 'root' })
+  const mainSlot = el({ 'data-slot': 'main' })
+  const groupPage = el({ 'data-group-chat-page': 'room-1' })
+  const header = el({ 'data-window-drag': '' }, 'HEADER')
+  const scroll = el(), timeline = el()
+  const systemRow = el({ 'data-group-msg-seq': '1' }), systemPill = el({}, 'SPAN')
+  systemRow.append(systemPill)
+  const userRow = el({ 'data-group-msg-seq': '2' })
+  const fileList = el(), fileCard = el({ title: '/tmp/a.txt' })
+  fileList.append(fileCard)
+  const userBubble = el(), userBubbleText = el()
+  userBubble.append(userBubbleText)
+  const userMeta = el()
+  userRow.append(fileList, userBubble, userMeta)
+  const agentRow = el({ 'data-group-msg-seq': '3' }, 'ARTICLE')
+  timeline.append(systemRow, userRow, agentRow)
+  scroll.append(timeline)
+  const dock = el(), dockInner = el(), quickBar = el(), quickChips = el(), quickChipBtn = el({}, 'BUTTON')
+  quickChips.append(quickChipBtn); quickBar.append(quickChips)
+  const composerCard = el(), textarea = el({}, 'TEXTAREA'), toolbar = el(), toolbarLeft = el(), sendBtn = el({}, 'BUTTON')
+  toolbar.append(toolbarLeft, sendBtn)
+  composerCard.append(textarea, toolbar)
+  dockInner.append(quickBar, composerCard)
+  dock.append(dockInner)
+  groupPage.append(header, scroll, dock)
+  root.append(body); body.append(app); app.append(mainSlot); mainSlot.append(groupPage)
+
+  const observers: { callback: (records: unknown[]) => void; targets: { node: unknown; options: MutationObserverInit }[] }[] = []
+  class Observer {
+    targets: { node: unknown; options: MutationObserverInit }[] = []
+    callback: (records: unknown[]) => void
+    constructor(callback: (records: unknown[]) => void) { this.callback = callback; observers.push(this) }
+    observe(node: unknown, options: MutationObserverInit) { this.targets.push({ node, options }) }
+    disconnect() { this.targets = [] }
+  }
+  const win = Object.assign(new EventTarget(), { matchMedia: () => Object.assign(new EventTarget(), { matches: false }) })
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: root, body, defaultView: win,
+    querySelector: (selector: string) => root.querySelector(selector), querySelectorAll: (selector: string) => root.querySelectorAll(selector),
+    createElement: (tag: string) => el({}, tag.toUpperCase()),
+  })
+  const stats = {
+    config: { ...DEFAULT, otterPet: true },
+    updates: 0, applies: 0, petSync: 0,
+    host: null as El | null,
+    reread: () => {},
+    activity: {} as { active: boolean; sessionKey?: string },
+    detect: (() => ({ active: false })) as () => { active: boolean; sessionKey?: string },
+  }
+  const stubs: Record<string, string> = {
+    'effects.ts': `export const createEffects = () => ({ effective() { return __tbTest.config }, fontReady: false, adopt() {}, notice() {}, focus() {}, dispose() {} })`,
+    'media-db.ts': `export const createMediaStore = () => ({ close() {} })`,
+    'backdrop-layer.ts': `export const createBackdrop = () => ({ update() { __tbTest.updates++ }, setVisible() {}, dispose() {} })`,
+    'sync.ts': `export const equal = (a,b) => a === b; export const openNotices = () => ({ close() {} }); export const watchFocus = () => () => {}; export const readSettings = (_storage, changed) => { __tbTest.reread = () => changed({ state: 'ready', config: __tbTest.config }); return { read: async () => {}, dispose() {} } }`,
+    'otter-pet.ts': `export const parseHostElapsedMs = () => undefined; export function createOtterPet(doc, selectors, mount, input, options) { let host; __tbTest.detect = options.detectActivity; return { sync(enabled) { __tbTest.petSync++; host = enabled ? selectors.map(sel => doc.querySelector(sel)).find(Boolean) ?? null : null; __tbTest.host = host; __tbTest.activity = options.detectActivity() }, isHealthy: () => !!host?.isConnected, hasLostHost: () => !!host && !host.isConnected, dispose() {} } }`,
+    'chrome.ts': `export const DARK_ATTR='data-ds-dark-theme', THEME_SOURCE='data-ds-theme-source'; export const createWindowChrome = () => ({ update() {}, dispose() {} })`,
+  }
+  const built = await build({ entryPoints: ['src/web/index.ts'], bundle: true, write: false, format: 'iife', globalName: 'extension', loader: { '.css': 'text' },
+    plugins: [{ name: 'fixture', setup(builder) {
+      builder.onLoad({ filter: /\.ts$/ }, args => {
+        const stub = stubs[args.path.split(/[\\/]/).at(-1)!]
+        if (stub) return { contents: stub, loader: 'ts' }
+        if (args.path === resolve('src/web/index.ts')) return { contents: readFileSync(args.path, 'utf8').replace('function applyMarks() {', 'function applyMarks() { __tbTest.applies++;'), loader: 'ts', resolveDir: resolve('src/web') }
+        return undefined
+      })
+    } }],
+  })
+  const scope = vm.createContext({ document: doc, Element: El, MutationObserver: Observer, AbortController, queueMicrotask, __tbTest: stats })
+  vm.runInContext(built.outputFiles[0]!.text, scope)
+  const prefix = 'data-cx-ext-theme-background-'
+  const signal = new AbortController()
+  const api = { signal: signal.signal, assets: {}, storage: {}, dom: {
+    mark: (node: El, name: string) => { assert.match(name, /^[a-z][a-z0-9-]{0,31}$/); node.setAttribute(prefix + name, '') },
+    unmark: (node: El, name: string) => node.removeAttribute(prefix + name),
+    mount(node: El | string, parent: El | string) {
+      const container = el(), host = node === 'app' ? app : node as El
+      if (parent === 'prepend') host.prepend(container); else host.append(container)
+      return { container, dispose() { container.remove() } }
+    },
+  } }
+  const dispose = scope.extension.activate(api) as () => void
+  const emit = (node: El, addedNodes: El[] = [], removedNodes: El[] = [], attributeName?: string) => {
+    for (const observer of observers) if (observer.targets.some(({ node: watched, options }) =>
+      (watched === doc || watched === node) && (attributeName ? options.attributes && options.attributeFilter?.includes(attributeName) : options.childList))) {
+      observer.callback([{ target: node, addedNodes, removedNodes, type: attributeName ? 'attributes' : 'childList', attributeName }])
+    }
+  }
+
+  assert.ok(scroll.hasAttribute(prefix + 'group-scroll'))
+  assert.ok(dock.hasAttribute(prefix + 'group-composer-dock'))
+  assert.ok(composerCard.hasAttribute(prefix + 'group-composer-card'))
+  assert.ok(quickBar.hasAttribute(prefix + 'group-quick-bar'))
+  assert.ok(quickBar.hasAttribute(prefix + 'group-pet-pad'))
+  assert.ok(sendBtn.hasAttribute(prefix + 'group-send-btn'))
+  assert.ok(userBubble.hasAttribute(prefix + 'group-user-bubble'))
+  assert.ok(!systemPill.hasAttribute(prefix + 'group-user-bubble'))
+  assert.ok(!fileList.hasAttribute(prefix + 'group-user-bubble'))
+  assert.ok(!userMeta.hasAttribute(prefix + 'group-user-bubble'))
+  assert.equal(stats.host, composerCard, 'otter pet anchors directly on the group composer card')
+  assert.deepEqual({ ...stats.activity }, { active: false, sessionKey: 'group:room-1' })
+
+  // Streaming 200 chunks inside an agent article and typing in textarea must not scan the DOM or resync columns/pet.
+  const before = { updates: stats.updates, applies: stats.applies, sync: stats.petSync, queries: root.queries }
+  for (let i = 0; i < 200; i++) {
+    const p = el({ 'data-stream-leaf': '' }, 'P'), span = el({}, 'SPAN')
+    p.append(span); agentRow.append(p); emit(agentRow, [p])
+    const chunk = el({ 'data-stream-leaf': '' }); p.append(chunk); emit(p, [chunk])
+    emit(textarea, [el({}, 'SPAN')])
+    assert.equal(p.queries + p.closestCalls, 0)
+  }
+  assert.deepEqual({ updates: stats.updates, applies: stats.applies, sync: stats.petSync, queries: root.queries }, before)
+
+  // Running status row activates working activity; removal clears it; room switch changes sessionKey.
+  const statusRow = el({ role: 'status' })
+  timeline.append(statusRow); emit(timeline, [statusRow])
+  assert.deepEqual({ ...stats.activity }, { active: true, sessionKey: 'group:room-1' })
+  statusRow.remove(); emit(timeline, [], [statusRow])
+  assert.deepEqual({ ...stats.activity }, { active: false, sessionKey: 'group:room-1' })
+
+  // Appending a new user message marks its bubble without disturbing backdrop/appearance.
+  const nextUserRow = el({ 'data-group-msg-seq': '4' }), nextBubble = el(), nextBody = el()
+  nextBubble.append(nextBody); nextUserRow.append(nextBubble); timeline.append(nextUserRow)
+  emit(timeline, [nextUserRow])
+  assert.ok(nextBubble.hasAttribute(prefix + 'group-user-bubble'))
+
+  // Room switch updates sessionKey cleanly.
+  groupPage.setAttribute('data-group-chat-page', 'room-2')
+  emit(groupPage, [], [], 'data-group-chat-page')
+  assert.equal(stats.activity.sessionKey, 'group:room-2')
+
+  // Disabling otterPet removes quick-bar pet padding.
+  stats.config = { ...DEFAULT, otterPet: false }
+  stats.reread()
+  assert.ok(!quickBar.hasAttribute(prefix + 'group-pet-pad'))
+  assert.ok(quickBar.hasAttribute(prefix + 'group-quick-bar'))
+
+  // Leaving group chat and disposing cleans every mark.
+  groupPage.remove(); emit(mainSlot, [], [groupPage])
+  assert.ok(!composerCard.hasAttribute(prefix + 'group-composer-card'))
+  assert.ok(!dock.hasAttribute(prefix + 'group-composer-dock'))
   dispose(); signal.abort()
   assert.ok(observers.every(observer => observer.targets.length === 0))
   for (const node of [root, body, ...root.all()]) assert.ok([...node.attrs.keys()].every(key => !key.startsWith(prefix)))

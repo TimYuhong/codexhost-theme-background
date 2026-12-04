@@ -8,16 +8,20 @@ import vm from 'node:vm'
 import ts from 'typescript'
 
 const KIB = 1024, MIB = KIB * KIB, JS_BUDGET = 512 * KIB
-const ICON_LIMIT = 128 * KIB, SHOT_LIMIT = 512 * KIB, PRESET_LIMIT = 512 * KIB
+const ICON_LIMIT = 128 * KIB, SHOT_LIMIT = 512 * KIB, PRESET_LIMIT = 512 * KIB, FONT_LIMIT = 16 * MIB
 const rootFiles = [
   'LICENSE', 'desktop.css', 'desktop.js', 'icon.png', 'manifest.json',
-  'page.css', 'page.mjs', 'preview-dark.webp', 'preview-light.webp', 'preview-settings.webp',
+  'page.css', 'page.mjs', 'preview-main.webp', 'preview-settings.webp',
   'web.css', 'web.mjs',
 ]
 const presetFiles = [
-  'assets/presets/default.webp', 'assets/presets/forest.webp', 'assets/presets/glass.webp', 'assets/presets/minimal.webp',
+  'assets/presets/default.webp',
 ]
-const names = [...rootFiles, ...presetFiles].sort()
+const fontFiles = [
+  'assets/fonts/maple-bold.woff2', 'assets/fonts/maple-italic.woff2', 'assets/fonts/maple-medium.woff2',
+  'assets/fonts/maple-regular.woff2', 'assets/fonts/wenkai.woff2',
+]
+const names = [...rootFiles, ...presetFiles, ...fontFiles].sort()
 const manifestSource = await readFile('manifest.json')
 const pkg = JSON.parse(await readFile('package.json', 'utf8'))
 
@@ -40,6 +44,8 @@ function imageCheck(name, bytes) {
     assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${name}: invalid PNG signature`)
   } else if (name.endsWith('.webp')) {
     assert.ok(bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP', `${name}: invalid WebP signature`)
+  } else if (name.endsWith('.woff2')) {
+    assert.equal(bytes.subarray(0, 4).toString('ascii'), 'wOF2', `${name}: invalid WOFF2 signature`)
   }
 }
 function jsCheck(name, text) {
@@ -92,7 +98,8 @@ async function verify(dir, print = false) {
     assert.ok(stat.isFile(), `${name}: expected a regular file`)
     const js = /\.(?:m?js)$/.test(name)
     const host = name === 'manifest.json' ? 128 * KIB : name === 'icon.png' ? ICON_LIMIT
-      : name.startsWith('assets/presets/') ? PRESET_LIMIT : name.endsWith('.webp') ? SHOT_LIMIT
+      : name.startsWith('assets/presets/') ? PRESET_LIMIT : name.startsWith('assets/fonts/') ? FONT_LIMIT
+      : name.endsWith('.webp') ? SHOT_LIMIT
       : js ? 2 * MIB : name.endsWith('.css') ? 256 * KIB : 16 * MIB
     assert.ok(stat.size > 0 && stat.size <= host, `${name}: ${stat.size} bytes outside Host limit ${host}`)
     if (js) assert.ok(stat.size <= JS_BUDGET, `${name}: ${stat.size} bytes exceeds project budget ${JS_BUDGET}`)
@@ -106,8 +113,8 @@ async function verify(dir, print = false) {
   assert.deepEqual([m.page.entry, m.desktop.script, m.web.entry], ['page.mjs', 'desktop.js', 'web.mjs'], 'manifest.json: bad entry paths')
   assert.deepEqual([m.page.style, m.desktop.style, m.web.style], ['page.css', 'desktop.css', 'web.css'], 'manifest.json: bad CSS paths')
   assert.equal(m.icon, 'icon.png', 'manifest.json: bad icon path')
-  assert.deepEqual(m.screenshots, ['preview-dark.webp', 'preview-settings.webp', 'preview-light.webp'], 'manifest.json: bad screenshots list')
-  for (const name of [m.icon, ...m.screenshots, ...presetFiles]) imageCheck(name, await readFile(join(dir, name)))
+  assert.deepEqual(m.screenshots, ['preview-main.webp', 'preview-settings.webp'], 'manifest.json: bad screenshots list')
+  for (const name of [m.icon, ...m.screenshots, ...presetFiles, ...fontFiles]) imageCheck(name, await readFile(join(dir, name)))
   for (const name of names.filter(name => name.endsWith('.css'))) cssCheck(name, await readFile(join(dir, name), 'utf8'))
   for (const [name, exported] of [['page.mjs', 'mount'], ['web.mjs', 'activate'], ['desktop.js', undefined]]) {
     const path = join(dir, name), text = await readFile(path, 'utf8')

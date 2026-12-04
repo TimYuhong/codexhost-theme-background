@@ -130,7 +130,7 @@ export function mount(root: HTMLElement, api: PageApi): Dispose {
   }
   const library = mediaPage(ui, panels.font, panels.background, signal, media, current, edit, editor.flush, locked, (id, op) => {
     notices.send({ type: 'media-changed', id, op }); background.retry(id); profiles.retryMedia(id); library.changed(id)
-  }, render, toast)
+  }, render, toast, assetUrl)
   const background = backgroundPage(ui, panels.background, signal, media, library, current, edit, commit, locked,
     poolId => notices.send({ type: 'rotation-changed', poolId }), toast,
     () => scheduledConfig(editor.confirmed ?? current(), systemScheme()).config, assetUrl)

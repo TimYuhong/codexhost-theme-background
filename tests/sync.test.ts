@@ -413,7 +413,7 @@ test('profilesPage defers thumbnail fetches while hidden and removes signal list
 
     renderProfiles(page.draft!, page.readOnly, true)
     await turn(); await turn()
-    assert.equal(assetCalls.length, 4, 'loads built-in thumbnails once visible')
+    assert.deepEqual(assetCalls, ['assets/presets/default.webp'], 'loads built-in thumbnail once visible')
     assert.equal(uid, 1, 'loads custom image thumbnail once visible')
     const baselineListeners = signalListeners
 
@@ -1357,4 +1357,37 @@ test('otter bubble adapts relative to above-composer obstacles via ResizeObserve
 
   pet.dispose()
   assert.equal(roDisconnected, true, 'ResizeObserver disconnects cleanly on dispose')
+
+  // Verify Group Chat composer dock scope also participates in relative quick-bar chip avoidance.
+  let seenGroupScopeSelector = false
+  const groupComposer: Record<string, unknown> = {
+    ...composer,
+    closest: (sel: string) => {
+      if (sel.includes('data-cx-ext-theme-background-group-composer-dock')) {
+        seenGroupScopeSelector = true
+        return scope
+      }
+      return null
+    },
+  }
+  const groupDoc = Object.assign(new EventTarget(), {
+    defaultView: win,
+    visibilityState: 'visible',
+    documentElement: { lang: 'zh-CN', hasAttribute: () => false },
+    querySelector: (sel: string) => sel.includes('group-composer-card') ? groupComposer : null,
+    createElement: (tag: string) => makeEl(tag),
+    createElementNS: (_ns: string, tag: string) => makeEl(tag),
+  }) as unknown as Document
+  changesVisible = true
+  paneWidth = 780
+  let groupBox!: Record<string, unknown>
+  const groupPet = createOtterPet(groupDoc, '[data-cx-ext-theme-background-group-composer-card]', () => {
+    groupBox = makeEl('div')
+    groupBox.getBoundingClientRect = petRect
+    return { container: groupBox as unknown as HTMLElement, dispose() { groupBox.isConnected = false } }
+  }, '[data-cx-ext-theme-background-group-composer-card]', { detectActivity: () => ({ active: true, sessionKey: 'group:r1' }) })
+  groupPet.sync(true)
+  assert.equal(seenGroupScopeSelector, true, 'otter bubble resolves group composer dock as obstacle scope')
+  assert.equal(((groupBox.children as Record<string, unknown>[])[3].dataset as Record<string, string>).tbBubblePlacement, 'above')
+  groupPet.dispose()
 })
