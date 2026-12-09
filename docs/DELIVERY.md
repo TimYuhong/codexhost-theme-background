@@ -41,6 +41,17 @@ Desktop 在独立 OS 测试账户或 VM 中启动。Web 使用新 Chrome 用户�
 
 可以在 Elements 查 `.tb-desktop-layer`、`.tb-web-layer`、`[data-cx-web-ext-mount="theme-background"]`。从实际绘制节点读取 `backgroundColor`、`backdropFilter`、`webkitTextStrokeWidth` 和 `fontFamily`。只读核对临时 Host 的 `settings.json`，分别观测关闭管理页、热禁用和卸载。切换语言时保留焦点，头像、窗口菜单和其他插件的交互维持正常。
 
+## CodexHost v0.40.0 群聊适配、水獭空转计时修复与输入热路径优化（v2.0.2）
+
+基线为 `9d962f8`（`v2.0.1`），在 2026-12-09 完成以下通用修复与性能优化，发布为 `v2.0.2`：
+
+1. **CodexHost v0.40.0 群聊结构适配与水獭误计时修复**：适配 v0.40.0 `pageSplit > pageMain > pageBody > timelineFrame > [data-group-timeline-scroll]` 布局与 `composerToolbarRight` 内 `[data-group-composer-action]` 发送按钮，恢复群聊顶栏与底栏透明毛玻璃；群聊运行态改用 `[data-group-live-stack]` / `[data-group-live-member][data-group-live-phase]` 判定（`needs-you` 与空闲态不计时），旧宿主回退限定为时间线直接子级 `[role="status"]`，彻底消除共享记忆等常驻状态节点引发的水獭空转计时。
+2. **对话框打字热路径与渲染优化**：跳过群聊输入区 `@` 提及弹层（`[role="listbox"]`）的冗余 `syncColumns` / `syncPet` 全页扫描，新增分屏/多对话下任意 `[data-composer-input]` / `[contenteditable="true"]` / `<textarea>` 的 O(1) 放行，为 DOM 变动触发的 `syncPet(false)` 跳过无意义的同步 `getComputedStyle` 重排；移除群聊快捷芯片、顶栏成员胶囊与系统标签等小元素的独立 GPU `backdrop-filter` 模糊层，并为群聊 `textarea` 补齐 `contain: style`。
+
+自动检查环境为 Windows、Node 24.22.1、Python 3.12.7。`typecheck`、`test`（**97/97** 通过，补齐 v0.40.0 群聊层级、空闲 `role="status"` 不误触发、`data-group-live-phase` 切换与 `@` 弹层零扫描断言）、`manifest`（指定独立参考目录真实 Host Zod schema）、`build`、`verify`（精确 17 文件、WebP/PNG/WOFF2 魔数校验及 5 项反例拒绝）、`python scripts/pack.py`、双项残留扫描（均为 0 命中）及 `git diff --check` 全量通过；隔离无头 Chrome 连续打字压测已核验群聊 `querySelectorAll` 与 `getComputedStyle` 归零及普通对话 `UpdateLayoutTree` / `Paint` 回落；本机无独立 OS 测试账户或 VM，未在隔离账号环境执行原生 WebView2/Desktop 的完整 M01–M13 实测。
+
+八个核心文件大小（B）：`manifest.json` 3333、`LICENSE` 6038、`page.mjs` 155429、`page.css` 35897、`desktop.js` 80401、`desktop.css` 83791、`web.mjs` 80551、`web.css` 113600；两张预览图、图标与内置壁纸大小（B）：`icon.png` 54599、`preview-main.webp` 50902、`preview-settings.webp` 58564、`assets/presets/default.webp` 30870；五份离线内置字体大小（B）：`wenkai.woff2` 2264628、`maple-regular.woff2` 2371300、`maple-medium.woff2` 2410268、`maple-italic.woff2` 2574952、`maple-bold.woff2` 2420924。dist/ZIP 均为 17 个文件；ZIP 为 `release/theme-background-2.0.2.zip`，**12,392,681 B**，SHA-256 为 `e742942cd911b14b1f5e89daf5d05bec356a6274d4a0602b9fd21a5ec3fdabd1`。生成物不提交。
+
 ## 单一内置主题「轻阴影毛玻璃」、五款离线内置字体、群聊全量适配与新会话卡位修正（v2.0.1）
 
 基线为 `804a23c`（`v1.1.7`），在 2026-12-04 整合以下功能与体验升级，统一发布为 `v2.0.1`：
