@@ -15,6 +15,8 @@ const COMPOSER = '[data-composer-card]'
 const COMPOSER_SEAT = '[data-composer-seat]'
 const GROUP_PAGE = '[data-group-chat-page]'
 const GROUP_COMPOSER = '[data-cx-ext-theme-background-group-composer-card]'
+const GROUP_TIMELINE_SCROLL = '[data-group-timeline-scroll]'
+const GROUP_LIVE_MEMBER = '[data-group-live-member][data-group-live-phase]'
 const COMPOSER_INPUT_HOST = `${COMPOSER}, ${GROUP_COMPOSER}`
 const PET_ANCHORS = [
   '[data-composer-seat] [data-testid="todo-panel"]',
@@ -23,7 +25,7 @@ const PET_ANCHORS = [
   COMPOSER,
   GROUP_COMPOSER,
 ] as const
-const PET_WATCH = '[data-testid="todo-panel"], [data-queue-dock], [data-composer-top-bar], [data-composer-card], [role="status"], [data-lulu-changes], .lulu-running-changes, [data-group-chat-page] textarea'
+const PET_WATCH = '[data-testid="todo-panel"], [data-queue-dock], [data-composer-top-bar], [data-composer-card], [data-group-live-stack], [data-group-live-member], [data-lulu-changes], .lulu-running-changes, [data-group-chat-page] textarea'
 const ACTIVITY_WATCH = '[data-chat-running], [data-conversation-session], [data-group-chat-page]'
 const WEB_STOP_BTN = '[data-toolbar-fixed="end"] button svg rect[width="10"][height="10"]'
 const STRUCTURE_WATCH = `${APP}, ${COMPOSER_SEAT}, ${PET_WATCH}, ${ACTIVITY_WATCH}, [data-chat-flow], [data-conversation-content], [data-host-extension-page="theme-background"], [data-cx-region="sidebar"], [data-web-extensions], [data-web-extension-detail]`
@@ -43,7 +45,7 @@ export function activate(api: WebApi): Dispose {
   let cachedEditor: Element | null = null
   let cachedPageHost: Element | null = null, cachedSidebarEl: Element | null = null, cachedSidebarCol: Element | null = null
   let cachedGroupPage: Element | null = null, cachedGroupTimeline: Element | null = null
-  let cachedGroupDock: Element | null = null, cachedGroupTextarea: Element | null = null, cachedGroupStatus: Element | null = null
+  let cachedGroupDock: Element | null = null, cachedGroupTextarea: Element | null = null
   function cacheHosts() {
     if (!cachedApp?.isConnected || !cachedApp.matches(APP)) cachedApp = doc.querySelector(APP)
     if (!cachedSessionEl?.isConnected) cachedSessionEl = doc.querySelector('[data-conversation-session]')
@@ -55,7 +57,7 @@ export function activate(api: WebApi): Dispose {
     if (cachedGroupPage) {
       if (!cachedGroupTextarea?.isConnected) cachedGroupTextarea = cachedGroupPage.querySelector('textarea')
     } else {
-      cachedGroupTimeline = cachedGroupDock = cachedGroupTextarea = cachedGroupStatus = null
+      cachedGroupTimeline = cachedGroupDock = cachedGroupTextarea = null
     }
   }
   const detectWebActivity = () => {
@@ -63,13 +65,20 @@ export function activate(api: WebApi): Dispose {
     if (cachedGroupPage?.isConnected) {
       const roomId = cachedGroupPage.getAttribute('data-group-chat-page') || ''
       const sessionKey = roomId ? `group:${roomId}` : undefined
-      if (!cachedGroupStatus?.isConnected) {
-        cachedGroupStatus = null
-        const tail = cachedGroupTimeline?.lastElementChild
-        if (tail?.getAttribute('role') === 'status') cachedGroupStatus = tail
-        cachedGroupStatus ??= (cachedGroupTimeline ?? cachedGroupPage).querySelector('[role="status"]')
+      const liveScope = cachedGroupTimeline?.isConnected ? cachedGroupTimeline : cachedGroupPage
+      let running = false
+      const liveMembers = liveScope.querySelectorAll(GROUP_LIVE_MEMBER)
+      if (liveMembers.length) {
+        for (const el of liveMembers) {
+          const phase = el.getAttribute('data-group-live-phase')
+          if (phase && phase !== 'needs-you') { running = true; break }
+        }
+      } else if (cachedGroupTimeline?.isConnected && !cachedGroupTimeline.querySelector('[data-group-live-stack]')) {
+        for (const child of cachedGroupTimeline.children) {
+          if (child.getAttribute('role') === 'status') { running = true; break }
+        }
       }
-      return { active: !!cachedGroupStatus, sessionKey }
+      return { active: running, sessionKey }
     }
     if (!cachedRunningEl?.isConnected) {
       cachedRunningEl = null
@@ -152,21 +161,36 @@ export function activate(api: WebApi): Dispose {
     if (cachedGroupPage?.isConnected) {
       const textarea = cachedGroupTextarea?.isConnected ? cachedGroupTextarea : (cachedGroupTextarea = cachedGroupPage.querySelector('textarea'))
       const card = textarea?.parentElement?.tagName === 'DIV' ? textarea.parentElement : null
+      const scrollByAttr = cachedGroupPage.querySelector(GROUP_TIMELINE_SCROLL)
       let dock = card?.parentElement ?? null
-      while (dock && dock.parentElement !== cachedGroupPage) dock = dock.parentElement
+      if (scrollByAttr) {
+        while (dock && dock.parentElement && dock.parentElement !== cachedGroupPage && !dock.parentElement.contains(scrollByAttr)) {
+          dock = dock.parentElement
+        }
+      } else if (dock?.parentElement && dock.parentElement !== cachedGroupPage && dock.parentElement.tagName === 'DIV') {
+        dock = dock.parentElement
+      }
       cachedGroupDock = dock?.tagName === 'DIV' ? dock : null
-      let scroll = cachedGroupDock?.previousElementSibling ?? null
-      while (scroll && (scroll.tagName !== 'DIV' || scroll.hasAttribute('role'))) scroll = scroll.previousElementSibling
+      let scroll = scrollByAttr ?? cachedGroupDock?.previousElementSibling ?? null
+      if (!scrollByAttr) {
+        while (scroll && (scroll.tagName !== 'DIV' || scroll.hasAttribute('role'))) scroll = scroll.previousElementSibling
+      }
       cachedGroupTimeline = scroll?.firstElementChild?.tagName === 'DIV' ? scroll.firstElementChild : null
       addMark(scroll, 'group-scroll')
       addMark(cachedGroupDock, 'group-composer-dock')
       addMark(card, 'group-composer-card')
-      const quickBar = card?.previousElementSibling
-      if (quickBar?.tagName === 'DIV' && !quickBar.hasAttribute('role')) {
+      const composerInner = card?.parentElement
+      const quickBar = (composerInner
+        ? [...composerInner.children].find(el => el !== card && el.tagName === 'DIV' && !el.hasAttribute('role') && !!el.querySelector('[data-group-quick-member]'))
+        : undefined)
+        ?? (card?.previousElementSibling?.tagName === 'DIV' && !card.previousElementSibling.hasAttribute('role') ? card.previousElementSibling : null)
+      if (quickBar) {
         addMark(quickBar, 'group-quick-bar')
-        if (petEnabled()) addMark(quickBar, 'group-pet-pad')
+        if (petEnabled() && quickBar === card?.previousElementSibling) addMark(quickBar, 'group-pet-pad')
       }
-      const sendBtn = textarea?.nextElementSibling?.lastElementChild
+      const toolbar = textarea?.nextElementSibling
+      const sendBtn = toolbar?.querySelector('[data-group-composer-action]')
+        ?? (toolbar?.lastElementChild?.tagName === 'BUTTON' ? toolbar.lastElementChild : null)
       if (sendBtn?.tagName === 'BUTTON') addMark(sendBtn, 'group-send-btn')
       if (cachedGroupTimeline) {
         for (const row of cachedGroupTimeline.children) {
@@ -182,7 +206,7 @@ export function activate(api: WebApi): Dispose {
         }
       }
     } else {
-      cachedGroupTimeline = cachedGroupDock = cachedGroupTextarea = cachedGroupStatus = null
+      cachedGroupTimeline = cachedGroupDock = cachedGroupTextarea = null
     }
     for (const el of new Set([...columnMarks.keys(), ...next.keys()])) {
       const owned = columnMarks.get(el) ?? new Set<string>()
@@ -298,9 +322,8 @@ export function activate(api: WebApi): Dispose {
       const petHealthy = pet.isHealthy()
       for (const record of records) {
         if (record.type === 'attributes') {
-          if (record.attributeName === 'data-conversation-session') needsPet = true
+          if (record.attributeName === 'data-conversation-session' || record.attributeName === 'data-group-live-phase') needsPet = true
           else if (record.attributeName === 'data-group-chat-page') {
-            cachedGroupStatus = null
             needsColumns = needsPet = true
           } else if (record.attributeName === 'data-phase' &&
             (record.target === cachedEditor || (record.target.nodeType === 1 && (record.target as Element).hasAttribute('data-composer-input')))) {
@@ -322,11 +345,13 @@ export function activate(api: WebApi): Dispose {
         if (cachedGroupPage?.isConnected && cachedGroupPage.contains(record.target)) {
           if (record.target === cachedGroupTextarea || cachedGroupTextarea?.contains(record.target)) continue
           if (cachedGroupTimeline?.isConnected && cachedGroupTimeline.contains(record.target)) {
-            if (record.target === cachedGroupTimeline) {
+            const targetEl = record.target.nodeType === 1 ? record.target as Element : null
+            if (record.target === cachedGroupTimeline || targetEl?.hasAttribute('data-group-live-stack')) {
               for (const node of [...record.addedNodes, ...record.removedNodes]) {
                 if (node.nodeType !== 1) continue
                 const el = node as Element
-                if (el.getAttribute('role') === 'status') { cachedGroupStatus = null; needsPet = true }
+                if (el.hasAttribute('data-group-live-stack') || el.hasAttribute('data-group-live-member') ||
+                  (record.target === cachedGroupTimeline && el.getAttribute('role') === 'status')) needsPet = true
                 else if (el.tagName === 'DIV' && el.hasAttribute('data-group-msg-seq')) needsColumns = true
               }
             }
@@ -336,7 +361,10 @@ export function activate(api: WebApi): Dispose {
             if (record.target === cachedGroupDock || record.target === cachedGroupDock.firstElementChild) needsColumns = needsPet = true
             continue
           }
-          if (record.target === cachedGroupPage) needsColumns = needsPet = true
+          if (record.target === cachedGroupPage || record.target === cachedGroupDock?.parentElement ||
+            (!cachedGroupTimeline?.isConnected && hasRelevantNode(record.addedNodes, GROUP_TIMELINE_SCROLL))) {
+            needsColumns = needsPet = true
+          }
           continue
         }
         if (cachedSidebarEl?.isConnected && cachedSidebarCol?.contains(record.target)) continue
@@ -405,7 +433,7 @@ export function activate(api: WebApi): Dispose {
   }
   api.signal.addEventListener('abort', dispose, { once: true })
   structure.observe(doc, { childList: true, subtree: true, attributes: true,
-    attributeFilter: ['data-conversation-session', 'data-group-chat-page', 'data-phase', 'data-host-extension-page', 'data-cx-region'] })
+    attributeFilter: ['data-conversation-session', 'data-group-chat-page', 'data-group-live-phase', 'data-phase', 'data-host-extension-page', 'data-cx-region'] })
   rootObserver.observe(doc.documentElement, { attributes: true, attributeFilter: [WINDOWS_TITLEBAR, THEME_SOURCE] })
   watchBody()
   for (const query of [forced, reduced]) query.addEventListener('change', refresh)

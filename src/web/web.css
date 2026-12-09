@@ -187,7 +187,7 @@ html body[data-cx-ext-theme-background-palette] [data-cx-region="sidebar"] butto
 html body[data-cx-ext-theme-background-palette] [data-cx-region="topbar"] button:not(:disabled):is([aria-current="page"], [aria-selected="true"], [data-active="true"], [aria-pressed="true"], :hover) svg {
   color: var(--tb-accent);
 }
-html body[data-cx-ext-theme-background-palette] [data-group-chat-page] > header[data-window-drag] button:not(:disabled, [data-group-member-pill] *):is(:hover, [aria-expanded="true"]) svg {
+html body[data-cx-ext-theme-background-palette] [data-group-chat-page] header[data-window-drag] button:not(:disabled, [data-group-member-pill] *):is(:hover, [aria-expanded="true"]) svg {
   color: var(--tb-accent);
 }
 html body:is([data-cx-ext-theme-background-tone], [data-cx-ext-theme-background-backdrop]) :is(section[data-turn-changes], [data-lulu-changes], .lulu-running-changes, [data-chat-flow] [data-diff], [data-group-chat-page] [data-diff]) {
@@ -384,15 +384,15 @@ html body[data-cx-ext-theme-background-s-bg] [data-conversation-content][data-co
 html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"],
 html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"] [data-cx-region="topbar"]:not([data-shell-overlay] *),
 html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page],
-html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page] > header[data-window-drag],
+html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page] header[data-window-drag],
 html body[data-cx-ext-theme-background-s-bg] [data-cx-ext-theme-background-group-composer-dock],
 html body[data-cx-ext-theme-background-s-bg] [data-return-to-group] {
   background: transparent;
 }
-html body[data-cx-ext-theme-background-s-bg] :is([data-group-chat-page] > header[data-window-drag], [data-return-to-group]) {
+html body[data-cx-ext-theme-background-s-bg] :is([data-group-chat-page] header[data-window-drag], [data-return-to-group]) {
   --dsh-group-avatar-ring: transparent;
 }
-html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page] > [role="region"] {
+html body[data-cx-ext-theme-background-s-bg] [data-group-chat-page] [role="region"] {
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, color-mix(in srgb, var(--tb-canvas) var(--tb-p-bg), transparent));
 }
 /* Slot anchors use display:contents; paint the global panel once, leaving conversation/Page plates alone. */
@@ -603,8 +603,8 @@ html body[data-cx-ext-theme-background-s-card] :is(
   [data-cx-ext-theme-background-group-quick-bar] button,
   [data-group-chat-page] div[data-group-msg-seq] > span,
   [data-group-chat-page] div[data-group-msg-seq] > div > div[title],
-  [data-group-chat-page] > header[data-window-drag] > div:first-child > div:last-child > button:not([aria-expanded]),
-  [data-group-chat-page] > [role="region"] button,
+  [data-group-chat-page] header[data-window-drag] > div:first-child > div:last-child > button:not([aria-expanded]),
+  [data-group-chat-page] [role="region"] button,
   [data-return-to-group] > button:first-child
 ) {
   backdrop-filter: var(--tb-b-card, none);
@@ -612,7 +612,7 @@ html body[data-cx-ext-theme-background-s-card] :is(
 html body[data-cx-ext-theme-background-s-card] [data-cx-ext-theme-background-group-user-bubble] {
   box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l1);
 }
-html body[data-cx-ext-theme-background-s-card] [data-group-chat-page] > [role="region"] button {
+html body[data-cx-ext-theme-background-s-card] [data-group-chat-page] [role="region"] button {
   background: var(--tb-card-plate);
 }
 /* Keep the thought-child selector as specific as its blur rule, and after every chat-card blur. */

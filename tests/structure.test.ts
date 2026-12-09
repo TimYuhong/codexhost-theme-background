@@ -236,13 +236,14 @@ for (const { target, hasFlow } of [{ target: 'web', hasFlow: true }, { target: '
   for (const node of [root, body, ...root.all()]) assert.ok([...node.attrs.keys()].every(key => !key.startsWith(prefix)))
 })
 
-test('web group chat marks structural slots, skips streamed agent subtrees, tracks running status and cleans marks', async () => {
+test('web group chat marks structural slots across v0.40 layout, ignores idle status nodes, tracks live stack and cleans marks', async () => {
   const el = (attrs: Record<string, string> = {}, tag = 'DIV') => new El(tag, attrs)
   const root = el({}, 'HTML'), body = el({}, 'BODY'), app = el({ 'data-cx-region': 'app', id: 'root' })
   const mainSlot = el({ 'data-slot': 'main' })
   const groupPage = el({ 'data-group-chat-page': 'room-1' })
+  const pageSplit = el(), pageMain = el(), pageBody = el(), timelineFrame = el()
   const header = el({ 'data-window-drag': '' }, 'HEADER')
-  const scroll = el(), timeline = el()
+  const scroll = el({ 'data-group-timeline-scroll': '', 'data-group-room-id': 'room-1' }), timeline = el()
   const systemRow = el({ 'data-group-msg-seq': '1' }), systemPill = el({}, 'SPAN')
   systemRow.append(systemPill)
   const userRow = el({ 'data-group-msg-seq': '2' })
@@ -253,16 +254,24 @@ test('web group chat marks structural slots, skips streamed agent subtrees, trac
   const userMeta = el()
   userRow.append(fileList, userBubble, userMeta)
   const agentRow = el({ 'data-group-msg-seq': '3' }, 'ARTICLE')
+  // Descendant role="status" (e.g. HoverCard status) and side drawer status must NEVER trigger working timer.
+  agentRow.append(el({ role: 'status' }, 'SPAN'))
   timeline.append(systemRow, userRow, agentRow)
   scroll.append(timeline)
-  const dock = el(), dockInner = el(), quickBar = el(), quickChips = el(), quickChipBtn = el({}, 'BUTTON')
+  timelineFrame.append(scroll)
+  const dock = el(), dockInner = el(), quickBar = el(), quickChips = el(), quickChipBtn = el({ 'data-group-quick-member': 'm1' }, 'BUTTON')
   quickChips.append(quickChipBtn); quickBar.append(quickChips)
-  const composerCard = el(), textarea = el({}, 'TEXTAREA'), toolbar = el(), toolbarLeft = el(), sendBtn = el({}, 'BUTTON')
-  toolbar.append(toolbarLeft, sendBtn)
+  const composerCard = el(), textarea = el({}, 'TEXTAREA'), toolbar = el(), toolbarLeft = el(), toolbarRight = el(), sendWrap = el({}, 'SPAN'), sendBtn = el({ 'data-group-composer-action': 'send' }, 'BUTTON')
+  sendWrap.append(sendBtn); toolbarRight.append(sendWrap); toolbar.append(toolbarLeft, toolbarRight)
   composerCard.append(textarea, toolbar)
   dockInner.append(quickBar, composerCard)
   dock.append(dockInner)
-  groupPage.append(header, scroll, dock)
+  const memoryDrawer = el(), memoryBanner = el({ role: 'status', 'data-group-memory-out-of-date': '' })
+  memoryDrawer.append(memoryBanner)
+  pageBody.append(timelineFrame, dock)
+  pageMain.append(header, pageBody)
+  pageSplit.append(pageMain, memoryDrawer)
+  groupPage.append(pageSplit)
   root.append(body); body.append(app); app.append(mainSlot); mainSlot.append(groupPage)
 
   const observers: { callback: (records: unknown[]) => void; targets: { node: unknown; options: MutationObserverInit }[] }[] = []
@@ -350,7 +359,29 @@ test('web group chat marks structural slots, skips streamed agent subtrees, trac
   }
   assert.deepEqual({ updates: stats.updates, applies: stats.applies, sync: stats.petSync, queries: root.queries }, before)
 
-  // Running status row activates working activity; removal clears it; room switch changes sessionKey.
+  // Group live stack drives activity accurately: streaming/thinking => active, needs-you => inactive, streaming chunks skip DOM scans.
+  const liveStack = el({ 'data-group-live-stack': '' })
+  const liveMember = el({ 'data-group-live-member': 'm1', 'data-group-live-phase': 'streaming' }, 'ARTICLE')
+  liveStack.append(liveMember)
+  timeline.append(liveStack); emit(timeline, [liveStack])
+  assert.deepEqual({ ...stats.activity }, { active: true, sessionKey: 'group:room-1' })
+  const beforeLiveStream = { updates: stats.updates, applies: stats.applies, sync: stats.petSync, queries: root.queries }
+  for (let i = 0; i < 50; i++) {
+    const p = el({ 'data-stream-leaf': '' }, 'P')
+    liveMember.append(p); emit(liveMember, [p])
+    assert.equal(p.queries + p.closestCalls, 0)
+  }
+  assert.deepEqual({ updates: stats.updates, applies: stats.applies, sync: stats.petSync, queries: root.queries }, beforeLiveStream)
+  liveMember.setAttribute('data-group-live-phase', 'needs-you')
+  emit(liveMember, [], [], 'data-group-live-phase')
+  assert.deepEqual({ ...stats.activity }, { active: false, sessionKey: 'group:room-1' })
+  liveMember.setAttribute('data-group-live-phase', 'thinking')
+  emit(liveMember, [], [], 'data-group-live-phase')
+  assert.deepEqual({ ...stats.activity }, { active: true, sessionKey: 'group:room-1' })
+  liveStack.remove(); emit(timeline, [], [liveStack])
+  assert.deepEqual({ ...stats.activity }, { active: false, sessionKey: 'group:room-1' })
+
+  // Legacy Host fallback: direct timeline child role="status" still activates working state when no live stack is present.
   const statusRow = el({ role: 'status' })
   timeline.append(statusRow); emit(timeline, [statusRow])
   assert.deepEqual({ ...stats.activity }, { active: true, sessionKey: 'group:room-1' })
