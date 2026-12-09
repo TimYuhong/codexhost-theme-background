@@ -599,12 +599,6 @@ html body[data-cx-ext-theme-background-s-card] :is([data-diff], .md-code-block) 
 }
 html body[data-cx-ext-theme-background-s-card] :is(
   [data-cx-ext-theme-background-group-user-bubble],
-  [data-group-chat-page] [data-group-member-pill],
-  [data-cx-ext-theme-background-group-quick-bar] button,
-  [data-group-chat-page] div[data-group-msg-seq] > span,
-  [data-group-chat-page] div[data-group-msg-seq] > div > div[title],
-  [data-group-chat-page] header[data-window-drag] > div:first-child > div:last-child > button:not([aria-expanded]),
-  [data-group-chat-page] [role="region"] button,
   [data-return-to-group] > button:first-child
 ) {
   backdrop-filter: var(--tb-b-card, none);
@@ -657,6 +651,9 @@ html body[data-cx-ext-theme-background-s-input] [data-cx-ext-theme-background-gr
   transform: translateZ(0);
 }
 html body[data-cx-ext-theme-background-s-input] [data-composer-card] [data-input-scroll] {
+  contain: style;
+}
+html body[data-cx-ext-theme-background-s-input] [data-cx-ext-theme-background-group-composer-card] textarea {
   contain: style;
 }
 html body[data-cx-ext-theme-background-s-input] [data-composer-top-bar] {

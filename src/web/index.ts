@@ -216,7 +216,7 @@ export function activate(api: WebApi): Dispose {
     }
   }
   const petEnabled = () => !forced.matches && config?.otterPet !== false
-  function syncPet() { if (active && !api.signal.aborted) pet.sync(petEnabled()) }
+  function syncPet(refreshStyle = true) { if (active && !api.signal.aborted) pet.sync(petEnabled(), refreshStyle) }
   function applyMarks() {
     if (!active || api.signal.aborted || !body) return
     const host = scheme()
@@ -358,7 +358,15 @@ export function activate(api: WebApi): Dispose {
             continue
           }
           if (cachedGroupDock?.isConnected && cachedGroupDock.contains(record.target)) {
-            if (record.target === cachedGroupDock || record.target === cachedGroupDock.firstElementChild) needsColumns = needsPet = true
+            if (record.target === cachedGroupDock || record.target === cachedGroupDock.firstElementChild) {
+              for (const node of [...record.addedNodes, ...record.removedNodes]) {
+                if (node.nodeType !== 1) continue
+                const el = node as Element
+                if (el.getAttribute('role') === 'listbox') continue
+                needsColumns = needsPet = true
+                break
+              }
+            }
             continue
           }
           if (record.target === cachedGroupPage || record.target === cachedGroupDock?.parentElement ||
@@ -379,12 +387,16 @@ export function activate(api: WebApi): Dispose {
           }
           continue
         }
+        if (record.target.nodeType === 1) {
+          const targetEl = record.target as Element
+          if (targetEl.tagName === 'TEXTAREA' || targetEl.closest?.('[data-composer-input], [contenteditable="true"]')) continue
+        }
         if (hasRelevantNode(record.addedNodes, STRUCTURE_WATCH) || hasRelevantNode(record.removedNodes, STRUCTURE_WATCH)) {
           needsColumns = needsPet = true
         }
       }
       if (needsColumns) syncColumns()
-      if (needsPet) syncPet()
+      if (needsPet) syncPet(false)
       return
     } else if (doc.body === body && !mount && !records.some(record => hasRelevantNode(record.addedNodes, APP))) return
     if (queued) return

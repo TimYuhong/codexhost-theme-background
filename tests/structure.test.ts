@@ -348,7 +348,7 @@ test('web group chat marks structural slots across v0.40 layout, ignores idle st
   assert.equal(stats.host, composerCard, 'otter pet anchors directly on the group composer card')
   assert.deepEqual({ ...stats.activity }, { active: false, sessionKey: 'group:room-1' })
 
-  // Streaming 200 chunks inside an agent article and typing in textarea must not scan the DOM or resync columns/pet.
+  // Streaming 200 chunks inside an agent article, typing in textarea, and toggling @ mention listbox must not scan the DOM or resync columns/pet.
   const before = { updates: stats.updates, applies: stats.applies, sync: stats.petSync, queries: root.queries }
   for (let i = 0; i < 200; i++) {
     const p = el({ 'data-stream-leaf': '' }, 'P'), span = el({}, 'SPAN')
@@ -357,6 +357,9 @@ test('web group chat marks structural slots across v0.40 layout, ignores idle st
     emit(textarea, [el({}, 'SPAN')])
     assert.equal(p.queries + p.closestCalls, 0)
   }
+  const mentionPopover = el({ role: 'listbox' })
+  dockInner.prepend(mentionPopover); emit(dockInner, [mentionPopover])
+  mentionPopover.remove(); emit(dockInner, [], [mentionPopover])
   assert.deepEqual({ updates: stats.updates, applies: stats.applies, sync: stats.petSync, queries: root.queries }, before)
 
   // Group live stack drives activity accurately: streaming/thinking => active, needs-you => inactive, streaming chunks skip DOM scans.

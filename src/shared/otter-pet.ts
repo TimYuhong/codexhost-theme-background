@@ -46,7 +46,7 @@ export type OtterPetOptions = {
 }
 
 export type OtterPetController = {
-  sync(enabled: boolean): void
+  sync(enabled: boolean, refreshStyle?: boolean): void
   isHealthy(): boolean
   hasLostHost(): boolean
   dispose(): void
@@ -502,7 +502,7 @@ export function createOtterPet(
   let startedAt: number | undefined
   let hostElapsedMs: number | undefined
   let finishedElapsedMs: number | undefined
-  let syncBubbleView: (() => void) | undefined
+  let syncBubbleView: ((refreshStyle?: boolean) => void) | undefined
 
   function resolveHost(): HTMLElement | null {
     for (const sel of selectors) {
@@ -572,7 +572,7 @@ export function createOtterPet(
     eventTarget = null
   }
 
-  function sync(enabled: boolean) {
+  function sync(enabled: boolean, refreshStyle = true) {
     if (disposed) return
     if (!enabled) {
       working = false
@@ -594,7 +594,7 @@ export function createOtterPet(
       : null) ?? target
     if (host === target && eventTarget === listenerTarget && host.isConnected && mounted?.container.isConnected) {
       mounted.container.toggleAttribute('data-tb-pet-hidden', isDocumentHidden(doc))
-      syncBubbleView?.()
+      syncBubbleView?.(refreshStyle)
       return
     }
     unmount()
@@ -1042,8 +1042,8 @@ export function createOtterPet(
       }
     }
 
-    syncBubbleView = () => {
-      refreshAccent()
+    syncBubbleView = (refreshStyle = true) => {
+      if (refreshStyle) refreshAccent()
       syncActivity()
       if (!bubble.hidden) updateBubblePlacement()
       if (!detectActivity) paintFrame()

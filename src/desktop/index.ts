@@ -126,7 +126,7 @@ function activate(api: DesktopApi): Dispose {
     syncSettingsSheet()
   }
   const petEnabled = () => !forced.matches && config?.otterPet !== false
-  function syncPet() { if (active && !api.signal.aborted) { cacheHosts(); pet.sync(petEnabled()) } }
+  function syncPet(refreshStyle = true) { if (active && !api.signal.aborted) { cacheHosts(); pet.sync(petEnabled(), refreshStyle) } }
   const scheme = () => desktopHostScheme(root, dark.matches)
   let cachedBase: { scheme: 'light' | 'dark'; value: string } | undefined
   function baseColor() {
@@ -245,7 +245,7 @@ function activate(api: DesktopApi): Dispose {
     }
     if (!needsRefresh) {
       if (needsLayout) syncLayout()
-      if (needsPet) syncPet()
+      if (needsPet) syncPet(false)
       return
     }
     if (queued) return
