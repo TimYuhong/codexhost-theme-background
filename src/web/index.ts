@@ -9,6 +9,7 @@ import { openNotices, readSettings, watchFocus } from '../shared/sync.ts'
 import { createBackdrop } from '../render/backdrop-layer.ts'
 import type { Backdrop, RenderState } from '../render/backdrop-layer.ts'
 import { createWindowChrome, DARK_ATTR, THEME_SOURCE } from './chrome.ts'
+import { createHistoryContainment } from './history.ts'
 
 const APP = '[data-cx-region="app"]'
 const COMPOSER = '[data-composer-card]'
@@ -27,7 +28,8 @@ const PET_ANCHORS = [
 ] as const
 const PET_WATCH = '[data-testid="todo-panel"], [data-queue-dock], [data-composer-top-bar], [data-composer-card], [data-group-live-stack], [data-group-live-member], [data-lulu-changes], .lulu-running-changes, [data-group-chat-page] textarea'
 const ACTIVITY_WATCH = '[data-chat-running], [data-conversation-session], [data-group-chat-page]'
-const WEB_STOP_BTN = '[data-toolbar-fixed="end"] button svg rect[width="10"][height="10"]'
+const WEB_SUBMIT_SEAT = '[data-toolbar-fixed="end"]'
+const WEB_STOP_CONTROL = 'button[data-primary-mode="stop"], button:not([data-primary-mode]) svg rect[width="10"][height="10"]'
 const STRUCTURE_WATCH = `${APP}, ${COMPOSER_SEAT}, ${PET_WATCH}, ${ACTIVITY_WATCH}, [data-chat-flow], [data-conversation-content], [data-host-extension-page="theme-background"], [data-cx-region="sidebar"], [data-web-extensions], [data-web-extension-detail]`
 const SKIP_SCAN_TAGS = new Set(['SPAN', 'CODE', 'PRE', 'P', 'LI', 'A', 'STRONG', 'EM', 'SVG', 'PATH', 'BR', 'TR', 'TD', 'TH', 'G', 'CIRCLE', 'RECT', 'LINE'])
 const PREVIEW = 'data-codexhost-wallpaper-previewing'
@@ -39,6 +41,7 @@ export function activate(api: WebApi): Dispose {
   const forced = win.matchMedia('(forced-colors: active)')
   const reduced = win.matchMedia('(prefers-reduced-transparency: reduce)')
   const media = createMediaStore(), marks = new Set<string>(), chrome = createWindowChrome(doc)
+  const watchHistory = createHistoryContainment(win)
   const columnMarks = new Map<Element, Set<string>>()
   let cachedApp: Element | null = null, cachedFlow: Element | null = null, cachedRunningEl: Element | null = null
   let cachedSessionEl: Element | null = null, cachedComposerSeat: Element | null = null, cachedComposerCard: Element | null = null
@@ -91,7 +94,8 @@ export function activate(api: WebApi): Dispose {
     const runningEl = cachedRunningEl
     const sessionKey = cachedSessionEl?.getAttribute('data-conversation-session') ?? undefined
     if (runningEl) return { active: true, sessionKey, elapsedMs: parseHostElapsedMs(runningEl.textContent), elapsedElement: runningEl }
-    return { active: !!cachedComposerCard?.querySelector(WEB_STOP_BTN), sessionKey }
+    // The send button keeps its stop glyph mounted. Only legacy and separate stop buttons use the icon fallback.
+    return { active: !!cachedComposerCard?.querySelector(WEB_SUBMIT_SEAT)?.querySelector(WEB_STOP_CONTROL), sessionKey }
   }
   const pet = createOtterPet(doc, PET_ANCHORS, host => api.dom.mount(host, 'append'), COMPOSER_INPUT_HOST, { detectActivity: detectWebActivity })
   let active = true, queued = false, ready = false, retryMedia = false
@@ -217,6 +221,7 @@ export function activate(api: WebApi): Dispose {
   }
   const petEnabled = () => !forced.matches && config?.otterPet !== false
   function syncPet(refreshStyle = true) { if (active && !api.signal.aborted) pet.sync(petEnabled(), refreshStyle) }
+  function syncHistory() { watchHistory(marks.has('tone') || marks.has('backdrop') ? cachedFlow : null) }
   function applyMarks() {
     if (!active || api.signal.aborted || !body) return
     const host = scheme()
@@ -225,6 +230,7 @@ export function activate(api: WebApi): Dispose {
       !!config?.respectReducedTransparency && reduced.matches, effects.fontReady, frameDark, config?.font.preset)
     if (cover) names.push('cover-native')
     reconcileMarks(marks, names, name => api.dom.mark(body, name), name => api.dom.unmark(body, name))
+    syncHistory()
     const effective: Scheme = marks.has('dark') ? 'dark' : marks.has('light') ? 'light' : host
     chrome.update({
       active: !forced.matches && (marks.has('tone') || marks.has('backdrop')),
@@ -323,6 +329,9 @@ export function activate(api: WebApi): Dispose {
       for (const record of records) {
         if (record.type === 'attributes') {
           if (record.attributeName === 'data-conversation-session' || record.attributeName === 'data-group-live-phase') needsPet = true
+          else if (record.attributeName === 'data-primary-mode') {
+            if (cachedComposerCard?.contains(record.target)) needsPet = true
+          }
           else if (record.attributeName === 'data-group-chat-page') {
             needsColumns = needsPet = true
           } else if (record.attributeName === 'data-phase' &&
@@ -383,7 +392,8 @@ export function activate(api: WebApi): Dispose {
             if (node.nodeType !== 1) continue
             const el = node as Element
             if (SKIP_SCAN_TAGS.has(el.tagName) && el.tagName !== 'SVG' && el.tagName !== 'RECT') continue
-            if (el.matches(`${PET_WATCH}, ${WEB_STOP_BTN}`) || el.querySelector(`${PET_WATCH}, ${WEB_STOP_BTN}`)) needsPet = true
+            const relevant = `${PET_WATCH}, ${WEB_SUBMIT_SEAT}, ${WEB_STOP_CONTROL}`
+            if (el.matches(relevant) || el.querySelector(relevant)) needsPet = true
           }
           continue
         }
@@ -395,7 +405,10 @@ export function activate(api: WebApi): Dispose {
           needsColumns = needsPet = true
         }
       }
-      if (needsColumns) syncColumns()
+      if (needsColumns) {
+        syncColumns()
+        syncHistory()
+      }
       if (needsPet) syncPet(false)
       return
     } else if (doc.body === body && !mount && !records.some(record => hasRelevantNode(record.addedNodes, APP))) return
@@ -426,6 +439,7 @@ export function activate(api: WebApi): Dispose {
     api.signal.removeEventListener('abort', dispose)
     offFocus()
     structure.disconnect()
+    watchHistory(null)
     themeObserver.disconnect()
     rootObserver.disconnect()
     for (const query of [forced, reduced]) query.removeEventListener('change', refresh)
@@ -445,7 +459,7 @@ export function activate(api: WebApi): Dispose {
   }
   api.signal.addEventListener('abort', dispose, { once: true })
   structure.observe(doc, { childList: true, subtree: true, attributes: true,
-    attributeFilter: ['data-conversation-session', 'data-group-chat-page', 'data-group-live-phase', 'data-phase', 'data-host-extension-page', 'data-cx-region'] })
+    attributeFilter: ['data-conversation-session', 'data-group-chat-page', 'data-group-live-phase', 'data-primary-mode', 'data-phase', 'data-host-extension-page', 'data-cx-region'] })
   rootObserver.observe(doc.documentElement, { attributes: true, attributeFilter: [WINDOWS_TITLEBAR, THEME_SOURCE] })
   watchBody()
   for (const query of [forced, reduced]) query.addEventListener('change', refresh)

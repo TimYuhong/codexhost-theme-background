@@ -119,6 +119,7 @@ test('offscreen chat cards release blur with sufficient specificity and hidden w
   assert.equal((children.match(/\[/g) ?? []).length - 1, (enabled.match(/\[/g) ?? []).length)
   assert.ok(css.indexOf(children) > css.indexOf(enabled))
   assert.ok(css.indexOf(cards) > css.indexOf(`${scope} :is([data-diff], .md-code-block)`))
+  assert.match(css, /@media screen\s*{\s*body:[^\n]+\[data-tb-history-sized\]:not\(\[data-chat-near-viewport\], \[data-chat-empty\], \[hidden\], :focus-within\)\s*{\s*content-visibility: auto;\s*contain-intrinsic-block-size: auto var\(--tb-history-block-size\);/)
   assert.doesNotMatch(css, /(?:^|[;{\n])\s*(?:-webkit-)?backdrop-filter:\s*(?!none\b)[^;{}]*!important/m)
   assert.doesNotMatch(css, /animation-play-state:\s*running/)
 })
@@ -134,6 +135,10 @@ test('zero :has() selectors, one bounded kite-flight animation, and strict canva
     const css = readFileSync(`src/${target}/${target}.css`, 'utf8')
     assert.doesNotMatch(css, /\r/)
     assert.doesNotMatch(css, /:has\(/, `${target}.css must not contain any :has() selectors`)
+    if (target === 'web') {
+      assert.match(css, /body\[data-cx-ext-theme-background-palette\]::selection\s*\{/)
+      assert.doesNotMatch(css, /\[data-cx-ext-theme-background-palette\]\s+::selection/)
+    }
     const flightAnimation = 'animation: tb-otter-flight 3.8s ease-in-out infinite;'
     assert.match(cssRule(css, '.tb-otter-pet:not([data-tb-pet-hidden]) .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {'), /animation: tb-otter-flight/)
     assert.doesNotMatch(css.replace(flightAnimation, ''), /animation:[^;]*\binfinite\b/, `${target}.css permits only the unified kite-flight loop`)
@@ -142,15 +147,13 @@ test('zero :has() selectors, one bounded kite-flight animation, and strict canva
     assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-mood="typing"] .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {'), /animation-play-state: paused/)
     assert.match(cssRule(css, '.tb-otter-pet[data-tb-pet-scrolling] .tb-otter-bubble[data-tb-bubble-state="working"] .tb-otter-flight {'), /animation-play-state: paused/)
     assert.match(cssRule(css, '.tb-otter-pet .tb-otter-bubble[data-tb-bubble-placement="above"] {'), /right: 0;\s+bottom: calc\(100% \+ 4px \+ var\(--tb-bubble-lift, 0px\)\);/)
-    const scrollHint = 'html:not([data-codexhost-window-hidden]) body[data-cx-ext-theme-background-backdrop] :is([data-conversation-scroll], [data-cx-ext-theme-background-group-scroll]) {\n  will-change: scroll-position;\n}'
-    if (target === 'web') assert.ok(css.includes(scrollHint), 'only the visible, themed chat and group scrollers receive a preparation hint')
-    assert.doesNotMatch(css.replace(scrollHint, ''), /\bwill-change:/, `${target}.css must not promote every card or animation`)
+    assert.doesNotMatch(css, /\bwill-change:/, `${target}.css must not promote every card or animation`)
     assert.match(cssRule(css, '.tb-otter-pet .tb-otter-stage {'), /contain: strict/)
     assert.match(cssRule(css, '.tb-otter-pet .tb-otter-lattice-canvas {'), /contain: strict/)
     if (target === 'desktop') {
       for (const name of ['shell-main', 'shell-backing', 'main-backing', 'settings-open', 'brand-btn']) assert.ok(css.includes(`data-cx-theme-background-${name}`))
     } else {
-      for (const name of ['page-column', 'sidebar-column', 'conversation-shell', 'page-tablist', 'ext-sticky', 'ext-detail-dialog', 'sidebar-tree-wrap', 'brand-btn', 'group-scroll', 'group-composer-dock', 'group-composer-card', 'group-quick-bar', 'group-pet-pad', 'group-send-btn', 'group-user-bubble']) {
+      for (const name of ['page-column', 'sidebar-column', 'conversation-shell', 'page-tablist', 'ext-sticky', 'ext-detail-dialog', 'sidebar-tree-wrap', 'brand-btn', 'group-composer-dock', 'group-composer-card', 'group-quick-bar', 'group-pet-pad', 'group-send-btn', 'group-user-bubble']) {
         assert.ok(css.includes(`data-cx-ext-theme-background-${name}`), `missing web structural mark: ${name}`)
       }
       assert.match(cssRule(css, 'html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"]::before,\nhtml body[data-cx-ext-theme-background-s-bg] [data-group-chat-page]::before {'), /transform: translateZ\(0\)/)

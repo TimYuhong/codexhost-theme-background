@@ -155,7 +155,8 @@ html body[data-cx-ext-theme-background-palette] {
   --dsw-specific-sidebar-nav-item-active-accent: color-mix(in srgb, var(--tb-accent) 22%, var(--tb-surface)) !important;
   accent-color: var(--tb-accent);
 }
-html body[data-cx-ext-theme-background-palette] ::selection {
+/* Let descendants inherit the highlight instead of matching a universal highlight rule. */
+html body[data-cx-ext-theme-background-palette]::selection {
   background: color-mix(in srgb, var(--tb-accent) 34%, transparent);
 }
 html body[data-cx-ext-theme-background-palette] :is(input, textarea, [contenteditable="true"], [data-composer-input]) {
@@ -467,10 +468,6 @@ html body[data-cx-ext-theme-background-s-bg] [data-composer-seat] {
   --dsh-phone-composer-mask: transparent;
   background: transparent;
 }
-/* Keep the translucent chat scroll surface prepared without transforming its fixed descendants. */
-html:not([data-codexhost-window-hidden]) body[data-cx-ext-theme-background-backdrop] :is([data-conversation-scroll], [data-cx-ext-theme-background-group-scroll]) {
-  will-change: scroll-position;
-}
 html body[data-cx-ext-theme-background-s-bg] [data-cx-region="conversation"] [data-disclosure-row] {
   background: transparent;
   backdrop-filter: none;
@@ -614,6 +611,13 @@ html body[data-cx-ext-theme-background-s-card] [data-chat-flow-key]:not([data-ch
 html body[data-cx-ext-theme-background-s-card] [data-chat-flow-key]:not([data-chat-flow-key] *, [data-chat-near-viewport]) [data-variant="think"][data-expanded] > [data-open] > * {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+/* Keep measured row heights while Chromium skips distant history subtrees. */
+@media screen {
+  body:is([data-cx-ext-theme-background-tone], [data-cx-ext-theme-background-backdrop]) [data-tb-history-sized]:not([data-chat-near-viewport], [data-chat-empty], [hidden], :focus-within) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto var(--tb-history-block-size);
+  }
 }
 html body:is([data-cx-ext-theme-background-tone], [data-cx-ext-theme-background-backdrop]) :is([data-diff], .md-code-block) [data-code-block-banner] {
   background: var(--dsw-alias-markdown-code-block-banner);

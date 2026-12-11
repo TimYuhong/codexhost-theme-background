@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import vm from 'node:vm'
 import { build } from 'esbuild'
 import { DEFAULT } from '../src/shared/config.ts'
+import { createHistoryContainment } from '../src/web/history.ts'
 
 // Exercise the real entry points/observers; isolate rendering, storage and the separately tested pet.
 class El {
@@ -51,12 +52,15 @@ class El {
   contains(node: El): boolean { return node === this || !!node.parentElement && this.contains(node.parentElement) }
   matches(selector: string): boolean {
     return selector.split(',').some(rule => {
-      if (rule.includes(':')) return false
       const parts = rule.trim().split(/\s+/)
       const own = parts.pop()!
+      const excluded = [...own.matchAll(/:not\(\[([\w-]+)\]\)/g)]
+      if (excluded.some(([, key]) => this.hasAttribute(key!))) return false
+      const positive = own.replace(/:not\(\[[\w-]+\]\)/g, '')
+      if (positive.includes(':')) return false
       const tag = /^[a-z]+/i.exec(own)?.[0]
       if (tag && tag.toUpperCase() !== this.tagName) return false
-      const attrs = [...own.matchAll(/\[([^=\]]+)(?:="([^"]*)")?\]/g)]
+      const attrs = [...positive.matchAll(/\[([^=\]]+)(?:="([^"]*)")?\]/g)]
       if (!attrs.length && !tag) return false
       if (!attrs.every(([, key, value]) => this.hasAttribute(key!) && (value === undefined || this.getAttribute(key!) === value))) return false
       if (!parts.length) return true
@@ -77,6 +81,58 @@ class El {
     return this.matches(selector) ? this : this.parentElement?.closest(selector) ?? null
   }
 }
+
+test('Web history contains only measured top-level rows and releases them on removal or disable', () => {
+  type Size = { target: El; contentBoxSize: { blockSize: number }[] }
+  type Change = { addedNodes: El[]; removedNodes: El[] }
+  let measure!: (entries: Size[]) => void
+  let change!: (records: Change[]) => void
+  const observed = new Set<El>()
+  const scroller = new El('DIV', { 'data-conversation-scroll': '' })
+  const flow = new El('DIV', { 'data-chat-flow': '' })
+  function row() {
+    const el = new El('DIV', { 'data-chat-flow-key': 'row' })
+    const styles = new Map<string, string>()
+    Object.assign(el.style, {
+      setProperty: (name: string, value: string) => styles.set(name, value),
+      removeProperty: (name: string) => styles.delete(name),
+    })
+    return { el, styles }
+  }
+  const first = row(), nested = row(), added = row()
+  scroller.append(flow); flow.append(first.el, new El()); first.el.append(nested.el)
+  const setFlow = createHistoryContainment({
+    HTMLElement: El,
+    CSS: { supports: () => true },
+    ResizeObserver: class {
+      constructor(callback: typeof measure) { measure = callback }
+      observe(el: El) { observed.add(el) }
+      unobserve(el: El) { observed.delete(el) }
+      disconnect() { observed.clear() }
+    },
+    MutationObserver: class {
+      constructor(callback: typeof change) { change = callback }
+      observe(el: El, options: MutationObserverInit) { assert.equal(el, flow); assert.deepEqual(options, { childList: true }) }
+      disconnect() {}
+    },
+  } as unknown as Window & typeof globalThis)
+  setFlow(flow as unknown as Element)
+  assert.deepEqual([...observed], [first.el])
+  assert.equal(first.el.hasAttribute('data-tb-history-sized'), false)
+  measure([{ target: first.el, contentBoxSize: [{ blockSize: 84.5 }] }])
+  assert.equal(first.styles.get('--tb-history-block-size'), '84.5px')
+  assert.equal(first.el.hasAttribute('data-tb-history-sized'), true)
+  first.el.remove(); flow.append(added.el)
+  change([{ removedNodes: [first.el], addedNodes: [added.el] }])
+  assert.deepEqual([...observed], [added.el])
+  assert.equal(first.el.hasAttribute('data-tb-history-sized'), false)
+  assert.equal(first.styles.size, 0)
+  measure([{ target: added.el, contentBoxSize: [{ blockSize: 32 }] }])
+  setFlow(null)
+  assert.equal(observed.size, 0)
+  assert.equal(added.el.hasAttribute('data-tb-history-sized'), false)
+  assert.equal(added.styles.size, 0)
+})
 
 for (const { target, hasFlow } of [{ target: 'web', hasFlow: true }, { target: 'desktop', hasFlow: true }, { target: 'desktop', hasFlow: false }] as const) test(`${target} observers (flow=${hasFlow}) ignore 200 streamed subtrees, retain activity/dock/layout events and clean marks`, async () => {
   const el = (attrs: Record<string, string> = {}, tag = 'DIV') => new El(tag, attrs)
@@ -154,6 +210,27 @@ for (const { target, hasFlow } of [{ target: 'web', hasFlow: true }, { target: '
     }
   }
   assert.equal(stats.activity.active, true)
+  if (target === 'web') {
+    running.remove(); emit(flow, [], [running])
+    const submitSeat = el({ 'data-toolbar-fixed': 'end' }), primary = el({ 'data-primary-mode': 'send' }, 'BUTTON')
+    const glyphStack = el({ 'aria-hidden': 'true' }, 'SPAN'), send = el({}, 'SVG'), stop = el({}, 'SVG')
+    stop.append(el({ width: '10', height: '10' }, 'RECT'))
+    glyphStack.append(send, stop); primary.append(glyphStack); submitSeat.append(primary); composer.append(submitSeat)
+    emit(composer, [submitSeat])
+    assert.equal(stats.activity.active, false, '0.43 send mode includes a hidden stop glyph')
+    primary.setAttribute('data-primary-mode', 'stop'); emit(primary, [], [], 'data-primary-mode')
+    assert.equal(stats.activity.active, true, 'switching the mounted primary button to stop activates the pet')
+    primary.setAttribute('data-primary-mode', 'send'); emit(primary, [], [], 'data-primary-mode')
+    assert.equal(stats.activity.active, false, 'returning to send mode clears the active state')
+    const separateStop = el({}, 'BUTTON'), separateGlyph = el({}, 'SVG')
+    separateGlyph.append(el({ width: '10', height: '10' }, 'RECT')); separateStop.append(separateGlyph); submitSeat.prepend(separateStop)
+    emit(submitSeat, [separateStop])
+    assert.equal(stats.activity.active, true, 'a separate stop control can coexist with send mode')
+    separateStop.remove(); emit(submitSeat, [], [separateStop])
+    assert.equal(stats.activity.active, false)
+    flow.append(running); emit(flow, [running])
+    assert.equal(stats.activity.active, true, 'the Host running row remains an independent activity signal')
+  }
   const before = { updates: stats.updates, applies: stats.applies, effective: stats.effective, sync: stats.petSync }
   for (let i = 0; i < 200; i++) {
     const message = el({ 'data-stream-leaf': '' }), p = el({ 'data-stream-leaf': '' }, 'P'), span = el({}, 'SPAN')
